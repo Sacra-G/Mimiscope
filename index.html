@@ -65,27 +65,20 @@
     <div class="orbit"></div>
     <h1 class="logo">Mimiscope<svg class="logo-sakura"><use href="#sakura"/></svg></h1>
     <p class="tagline">Voice Mimicry Studio <span class="slashes">////</span></p>
-    <p class="phase-tag">3D Voice Analyzer · Phase 2</p>
+    <p class="phase-tag">3D Voice Analyzer · Phase 3</p>
   </div>
 </header>
 
 <main class="grid">
 
-  <section class="rec-card card" aria-label="録音">
-    <button id="recBtn" class="rec-btn" aria-pressed="false">
-      <span class="ring r1"></span><span class="ring r2"></span>
-      <span class="core"><svg class="ic"><use id="recIcon" href="#ic-mic"/></svg></span>
-    </button>
-    <div id="recLabel" class="rec-label">TAP TO REC</div>
-    <div class="rec-time"><span id="elapsed">00:00</span><span class="muted"> / 30s 保持</span></div>
-    <div id="toasts" class="toasts" aria-live="polite"></div>
-  </section>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
 
-  <section class="card scene-card">
+  <section class="card scene-card wide">
     <div class="card-head">
       <svg class="ic sm"><use href="#ic-cube"/></svg><h2>3D Trajectory</h2>
       <span class="spacer"></span><span class="mono muted small" id="s3dCount">0 点</span>
-      <button id="s3dReset" class="chip-btn" type="button">視点リセット</button>
+      <button id="s3dReset" class="chip-btn" type="button">視点</button>
+      <button class="mic-btn" type="button" data-rec aria-pressed="false"><svg class="ic sm"><use data-rec-icon href="#ic-mic"/></svg><span data-rec-label>REC</span></button>
     </div>
     <div id="scene3d" class="scene3d"></div>
     <div class="legend">
@@ -100,13 +93,14 @@
       <span class="dot" id="liveDot"></span>
       <h2>Live Spectrum</h2>
       <span class="spacer"></span>
-      <span class="mono" id="srInfo">— kHz</span>
+      <span class="mono muted small" id="srInfo">— kHz</span>
+      <button class="mic-btn" type="button" data-rec aria-pressed="false"><svg class="ic sm"><use data-rec-icon href="#ic-mic"/></svg><span data-rec-label>REC</span></button>
     </div>
     <canvas id="specBars" class="cv cv-bars"></canvas>
     <div class="axis-row mono"><span>60Hz</span><span>250</span><span>1k</span><span>4k</span><span>8kHz</span></div>
   </section>
 
-  <section class="stats">
+  <section class="stats wide">
     <div class="card stat">
       <div class="stat-head"><svg class="ic sm"><use href="#ic-wave"/></svg>F0 <span class="unit">YIN</span></div>
       <div class="big mono"><span id="f0Val">—</span><span class="unit"> Hz</span></div>
@@ -133,13 +127,37 @@
   </section>
 
   <section class="card">
-    <div class="card-head"><svg class="ic sm"><use href="#ic-wave"/></svg><h2>Pitch Track</h2><span class="spacer"></span><span class="muted small">直近10秒・音名＝対数軸</span></div>
+    <div class="card-head"><svg class="ic sm"><use href="#ic-wave"/></svg><h2>Pitch Track</h2><span class="spacer"></span><span class="muted small">直近10秒</span><button class="mic-btn" type="button" data-rec aria-pressed="false"><svg class="ic sm"><use data-rec-icon href="#ic-mic"/></svg><span data-rec-label>REC</span></button></div>
     <canvas id="pitchCv" class="cv cv-pitch"></canvas>
   </section>
 
-  <section class="card">
-    <div class="card-head"><svg class="ic sm"><use href="#ic-layers"/></svg><h2>Spectrogram</h2><span class="spacer"></span><span class="muted small">0〜8kHz・対数軸</span></div>
+  <section class="card wide">
+    <div class="card-head"><svg class="ic sm"><use href="#ic-layers"/></svg><h2>Spectrogram</h2><span class="spacer"></span><span class="muted small">点＝F1〜F4</span><button class="mic-btn" type="button" data-rec aria-pressed="false"><svg class="ic sm"><use data-rec-icon href="#ic-mic"/></svg><span data-rec-label>REC</span></button></div>
     <canvas id="sgCv" class="cv cv-sg"></canvas>
+  </section>
+
+
+  <section class="card timbre-card wide">
+    <div class="card-head"><svg class="ic sm"><use href="#ic-layers"/></svg><h2>Timbre</h2><span class="spacer"></span><span class="muted small">Phase 3</span><button class="mic-btn" type="button" data-rec aria-pressed="false"><svg class="ic sm"><use data-rec-icon href="#ic-mic"/></svg><span data-rec-label>REC</span></button></div>
+    <div class="timbre-grid">
+      <div class="tb-block">
+        <div class="tb-title">フォルマント <span class="unit">Hz</span></div>
+        <div class="fm-row mono"><span class="fm f1">F1</span><b id="F1">—</b><span class="fm f2">F2</span><b id="F2">—</b><span class="fm f3">F3</span><b id="F3">—</b><span class="fm f4">F4</span><b id="F4">—</b></div>
+        <canvas id="vowelCv" class="cv cv-vowel"></canvas>
+        <div class="tb-cap muted small">横＝F2・縦＝F1（どちらも対数、上が低い F1）。直近2秒の軌跡</div>
+      </div>
+      <div class="tb-block">
+        <div class="tb-title">MFCC <span class="unit">c1〜c12</span></div>
+        <canvas id="mfccCv" class="cv cv-mfcc"></canvas>
+        <div class="tb-cap muted small">c0（全体の大きさ）は除く。細い線は直近1秒の平均</div>
+        <div class="kv4 mono">
+          <div><span>Tilt</span><b id="tiltVal">—</b><i>dB/oct</i></div>
+          <div><span>HNR</span><b id="hnrVal">—</b><i>dB</i></div>
+          <div><span>Jitter</span><b id="jitVal">—</b><i>%</i></div>
+          <div><span>Shimmer</span><b id="shiVal">—</b><i>%</i></div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="card settings">
@@ -154,13 +172,13 @@
     <div class="card-head"><svg class="ic sm"><use href="#ic-star"/></svg><h2>Phases</h2></div>
     <div class="tiles">
       <div class="tile done"><svg class="ic"><use href="#ic-mic"/></svg><span>Phase 1</span><small>リアルタイム取得</small><svg class="lock"><use href="#ic-check"/></svg></div>
-      <div class="tile on"><svg class="ic"><use href="#ic-cube"/></svg><span>Phase 2</span><small>3D可視化</small></div>
-      <div class="tile"><svg class="ic"><use href="#ic-layers"/></svg><span>Phase 3</span><small>音色分析</small><svg class="lock"><use href="#ic-lock"/></svg></div>
+      <div class="tile done"><svg class="ic"><use href="#ic-cube"/></svg><span>Phase 2</span><small>3D可視化</small><svg class="lock"><use href="#ic-check"/></svg></div>
+      <div class="tile on"><svg class="ic"><use href="#ic-layers"/></svg><span>Phase 3</span><small>音色分析</small></div>
       <div class="tile"><svg class="ic"><use href="#ic-compare"/></svg><span>Phase 4</span><small>声の比較</small><svg class="lock"><use href="#ic-lock"/></svg></div>
     </div>
   </section>
 
-  <section class="card defs">
+  <section class="card defs wide">
     <details>
       <summary><svg class="ic sm"><use href="#ic-info"/></svg>特徴量の定義と単位</summary>
       <dl id="defList"></dl>

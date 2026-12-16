@@ -12,7 +12,7 @@
   const st = {
     running: false, ctx: null, stream: null, node: null, worker: null, sink: null,
     startT: 0, latest: null, pendingCols: [], hist: [], rate: 0, load: 0, peakDb: -Infinity, peakT: 0,
-    info: null,
+    info: null, timbre: [], lastTxt: '',
   };
   window.MimiState = st; // read-only for scene3d.js
 
@@ -63,7 +63,7 @@
       node.port.postMessage({ port: ch.port1 }, [ch.port1]);
       src.connect(node); node.connect(sink); sink.connect(ctx.destination);
       if (ctx.state === 'suspended') await ctx.resume();
-      st.running = true; st.startT = performance.now(); st.hist = []; st.pendingCols = []; st.latest = null;
+      st.running = true; st.startT = performance.now(); st.hist = []; st.pendingCols = []; st.latest = null; st.timbre = []; st.lastTxt = '';
       $('srInfo').textContent = (ctx.sampleRate / 1000).toFixed(1) + ' kHz';
       clearCanvas($('sgCv'));
       setUi('on');
@@ -84,16 +84,21 @@
   }
 
   function setUi(mode) {
-    const b = $('recBtn');
-    b.classList.toggle('on', mode === 'on');
-    b.setAttribute('aria-pressed', mode === 'on');
-    $('recIcon').setAttribute('href', mode === 'on' ? '#ic-stop' : '#ic-mic');
-    $('recLabel').textContent = mode === 'on' ? 'TAP TO STOP' : mode === 'starting' ? 'STARTING…' : 'TAP TO REC';
+    for (const b of document.querySelectorAll('[data-rec]')) {
+      b.classList.toggle('on', mode === 'on');
+      b.setAttribute('aria-pressed', mode === 'on');
+      b.querySelector('[data-rec-icon]').setAttribute('href', mode === 'on' ? '#ic-stop' : '#ic-mic');
+      b.querySelector('[data-rec-label]').textContent = mode === 'on' ? '00:00' : mode === 'starting' ? '…' : 'REC';
+    }
     $('liveDot').classList.toggle('on', mode === 'on');
     if (mode === 'idle') { $('rateVal').textContent = '—'; $('loadVal').textContent = '—'; }
   }
 
-  $('recBtn').addEventListener('click', () => (st.running ? stop() : start()));
+  let busy = false;
+  for (const b of document.querySelectorAll('[data-rec]')) b.addEventListener('click', async () => {
+    if (busy) return; busy = true;
+    try { st.running ? stop() : await start(); } finally { busy = false; }
+  });
   for (const id of ['optNS', 'optEC', 'optAGC']) {
     $(id).addEventListener('change', async () => {
       if (st.running) { stop(); await start(); toast('info', '入力設定を変えて再開しました', 2500); }
@@ -107,7 +112,9 @@
     if (m.type === 'perf') { st.rate = m.rate; st.load = m.load; return; }
     if (m.type !== 'frame') return;
     st.latest = m;
-    st.pendingCols.push(m.spec);
+    st.pendingCols.push({ spec: m.spec, F: m.formants });
+    st.timbre.push({ t: m.t, mfcc: m.mfcc, F: m.formants });
+    while (st.timbre.length && st.timbre[0].t < m.t - 2) st.timbre.shift();
     if (st.pendingCols.length > 400) st.pendingCols.splice(0, st.pendingCols.length - 400);
     st.hist.push({ t: m.t, f0: m.f0, rmsDb: m.rmsDb, fixed: m.octaveFixed, centroid: m.centroid, ap: m.voiced ? m.aperiodicity : null });
     const cut = m.t - HISTORY_SEC;
@@ -137,6 +144,7 @@
       LUT.push(stops[k].map((c, j) => (c + (stops[k + 1][j] - c) * f) | 0));
     }
   }
+  const FCOL = [[255, 255, 255], [255, 179, 95], [89, 216, 255], [157, 255, 138]];
   const lutIdx = (db) => Math.max(0, Math.min(255, ((db - DB_FLOOR) / (DB_TOP - DB_FLOOR) * 255) | 0));
 
   // ---------- draw: spectrum bars ----------
@@ -232,11 +240,15 @@
       g.drawImage(c, -step * n, 0);
       if (!sgCol || sgCol.width !== step || sgCol.height !== H) sgCol = g.createImageData(step, H);
       for (let k = 0; k < n; k++) {
-        const spec = use[k];
+        const spec = use[k].spec, Fm = use[k].F;
         for (let y = 0; y < H; y++) {
           const fb = fLog(y, H, FMIN, FMAX) / m.binHz, i0 = Math.min(spec.length - 2, fb | 0), fr = fb - i0;
           const v = spec[i0] * (1 - fr) + spec[i0 + 1] * fr, col = LUT[lutIdx(v)];
           for (let x = 0; x < step; x++) { const o = (y * step + x) * 4; sgCol.data[o] = col[0]; sgCol.data[o + 1] = col[1]; sgCol.data[o + 2] = col[2]; sgCol.data[o + 3] = 255; }
+        }
+        if (Fm) for (let j = 0; j < 4; j++) if (Fm[j]) {
+          const y = Math.round(yLog(Fm[j], H, FMIN, FMAX)), c = FCOL[j];
+          for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue; for (let x = 0; x < step; x++) { const o = (yy * step + x) * 4; sgCol.data[o] = c[0]; sgCol.data[o + 1] = c[1]; sgCol.data[o + 2] = c[2]; } }
         }
         g.putImageData(sgCol, W - step * (n - k), 0);
       }
@@ -274,6 +286,7 @@
       $('f0Val').textContent = '—'; $('noteVal').textContent = '—'; $('centVal').textContent = ''; $('apVal').textContent = 'aperiodicity —';
       $('rmsVal').textContent = '—'; $('rmsBar').style.width = '0'; $('rmsPeak').style.left = '0';
       $('cenVal').textContent = '—';
+      for (const id of ['F1', 'F2', 'F3', 'F4', 'tiltVal', 'hnrVal', 'jitVal', 'shiVal']) $(id).textContent = '—';
       return;
     }
     if (m.f0) {
@@ -292,8 +305,60 @@
     if (db > st.peakDb || now - st.peakT > 1500) { st.peakDb = db; st.peakT = now; }
     $('rmsPeak').style.left = pct(st.peakDb) + '%';
     $('cenVal').textContent = m.centroid ? (m.centroid >= 1000 ? (m.centroid / 1000).toFixed(2) + 'k' : m.centroid.toFixed(0)) : '—';
+    for (let j = 0; j < 4; j++) $('F' + (j + 1)).textContent = m.formants && m.formants[j] ? m.formants[j].toFixed(0) : '—';
+    const fx = (v, k) => (v == null || !isFinite(v) ? '—' : v.toFixed(k));
+    $('tiltVal').textContent = fx(m.tilt, 1); $('hnrVal').textContent = fx(m.hnr, 1);
+    $('jitVal').textContent = fx(m.jitter, 2); $('shiVal').textContent = fx(m.shimmer, 2);
     $('rateVal').textContent = st.rate ? st.rate.toFixed(0) : '—';
     $('loadVal').textContent = st.load ? (st.load * 100).toFixed(1) : '—';
+  }
+
+  // ---------- draw: timbre (Phase 3) ----------
+  const V_F1 = [200, 1100], V_F2 = [500, 3200];
+  function drawVowel() {
+    const c = $('vowelCv'); fitC(c);
+    const g = c.getContext('2d'), W = c.width, H = c.height, d = devicePixelRatio || 1;
+    g.clearRect(0, 0, W, H);
+    const L = 30 * d, B = 16 * d, PW = W - L - 6 * d, PH = H - B - 6 * d;
+    const xOf = (f2) => L + PW * Math.log(f2 / V_F2[0]) / Math.log(V_F2[1] / V_F2[0]);
+    const yOf = (f1) => 6 * d + PH * Math.log(f1 / V_F1[0]) / Math.log(V_F1[1] / V_F1[0]);
+    g.font = `${9 * d}px "Exo 2"`; g.fillStyle = 'rgba(157,149,201,.85)';
+    for (const f of [300, 500, 800]) { const y = yOf(f); g.fillStyle = 'rgba(140,120,255,.15)'; g.fillRect(L, y, PW, 1); g.fillStyle = 'rgba(157,149,201,.85)'; g.fillText(f, 2 * d, y + 3 * d); }
+    for (const f of [700, 1000, 1500, 2000, 3000]) { const x = xOf(f); g.fillStyle = 'rgba(140,120,255,.15)'; g.fillRect(x, 6 * d, 1, PH); g.fillStyle = 'rgba(157,149,201,.85)'; g.fillText(f >= 1000 ? f / 1000 + 'k' : f, x - 8 * d, H - 3 * d); }
+    const tr = st.timbre, n = tr.length; if (!n) return;
+    const tEnd = tr[n - 1].t;
+    for (const p of tr) {
+      if (!p.F || !p.F[0] || !p.F[1]) continue;
+      const x = xOf(p.F[1]), y = yOf(p.F[0]);
+      if (x < L || x > L + PW || y < 0 || y > 6 * d + PH) continue;
+      const a = Math.max(0.08, 1 - (tEnd - p.t) / 2);
+      g.fillStyle = `rgba(255,95,210,${a * 0.8})`; g.beginPath(); g.arc(x, y, 2.2 * d, 0, 7); g.fill();
+    }
+    const last = tr[n - 1];
+    if (last.F && last.F[0] && last.F[1]) {
+      const x = xOf(last.F[1]), y = yOf(last.F[0]);
+      g.fillStyle = '#fff'; g.shadowColor = '#ff5fd2'; g.shadowBlur = 12 * d; g.beginPath(); g.arc(x, y, 4.5 * d, 0, 7); g.fill(); g.shadowBlur = 0;
+    }
+  }
+  function drawMfcc() {
+    const c = $('mfccCv'); fitC(c);
+    const g = c.getContext('2d'), W = c.width, H = c.height, d = devicePixelRatio || 1;
+    g.clearRect(0, 0, W, H);
+    const RANGE = 30, mid = H / 2, K = 12, bw = W / K;
+    g.fillStyle = 'rgba(140,120,255,.25)'; g.fillRect(0, mid, W, 1);
+    g.font = `${9 * d}px "Exo 2"`; g.fillStyle = 'rgba(157,149,201,.8)'; g.fillText('+' + RANGE, 2 * d, 10 * d); g.fillText('−' + RANGE, 2 * d, H - 3 * d);
+    const tr = st.timbre; if (!tr.length) return;
+    const last = tr[tr.length - 1].mfcc;
+    const avg = new Float32Array(13); let n = 0;
+    for (const p of tr) if (p.mfcc && p.t >= tr[tr.length - 1].t - 1) { for (let k = 0; k < 13; k++) avg[k] += p.mfcc[k]; n++; }
+    const yv = (v) => mid - Math.max(-1, Math.min(1, v / RANGE)) * (mid - 2 * d);
+    if (last) for (let k = 1; k <= K; k++) {
+      const x = (k - 1) * bw + bw * 0.18, y = yv(last[k]);
+      const grad = g.createLinearGradient(0, mid, 0, y); grad.addColorStop(0, '#6a4cff'); grad.addColorStop(1, '#ff5fd2');
+      g.fillStyle = grad; g.fillRect(x, Math.min(mid, y), bw * 0.64, Math.abs(y - mid));
+    }
+    if (n) { g.strokeStyle = '#59d8ff'; g.lineWidth = 1.5 * d; g.beginPath(); for (let k = 1; k <= K; k++) { const x = (k - 0.5) * bw, y = yv(avg[k] / n); k === 1 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke(); }
+    g.fillStyle = 'rgba(157,149,201,.7)'; for (let k = 1; k <= K; k += 1) g.fillText(k, (k - 0.5) * bw - 3 * d, mid + 11 * d);
   }
 
   // ---------- render loop ----------
@@ -305,10 +370,13 @@
     drawBars();
     drawPitch();
     drawSpectrogram();
+    drawVowel();
+    drawMfcc();
     updateNumbers(now);
     if (st.running) {
       const s = Math.floor((now - st.startT) / 1000);
-      $('elapsed').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+      const txt = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+      if (txt !== st.lastTxt) { st.lastTxt = txt; for (const el of document.querySelectorAll('[data-rec-label]')) el.textContent = txt; }
     }
   }
 
@@ -324,6 +392,11 @@
       ['スペクトル重心（Hz）', `同じ FFT のパワー |X|² で重み付けした周波数の平均 Σf·P/ΣP。${C.CENTROID_MIN_HZ ?? 50}〜${C.SPEC_MAX_HZ}Hz の範囲で計算。RMS がゲート未満なら「なし」。高いほど明るい・鋭い声、低いほどこもった声。`],
       ['3D の座標（Phase 2）', 'Z＝時間（今＝0、1秒＝0.6単位で奥へ、30秒保持）。Y＝F0（MIDI番号で線形＝周波数の対数、C4＝0、1オクターブ＝4単位、C2〜C6）。X＝スペクトル重心（log2(Hz/1000)×3、1kHz＝0、125Hz〜8kHz、範囲外は端に寄せる）。スケールは固定で、参照音声にも同じものを使う。'],
       ['3D の色と透明度', '色＝RMS（−60〜−6 dBFS を青→紫→ピンク→白に線形対応、範囲外は端の色）。透明度＝aperiodicity（0〜0.15 を不透明〜25% に線形対応）。F0 か重心のどちらかが無いフレームは描かず、前後 50ms 以上離れた点は線でつながない。'],
+      ['MFCC（c1〜c12、単位なし）', `直近 ${(C.MFCC_WIN_SEC ?? 0.025) * 1000}ms、プリエンファシス 0.97、Hamming 窓、${I.mfccN ?? 2048} 点 FFT のパワー → ${C.MEL_BANDS ?? 26} 本のメルフィルタ（0〜8kHz）→ 自然対数 → 直交 DCT-II。c0（全体の大きさ）は表示しない。棒＝今、線＝直近1秒の平均。グラフは ±30 で切る。`],
+      ['F1〜F4（Hz）', `LPC。約 ${Math.round(I.lpcFs ?? 11025)}Hz に間引き → 30ms Hamming 窓 → プリエンファシス → 自己相関法・Levinson-Durbin（次数 ${C.LPC_ORDER ?? 10}）→ 多項式の根。90Hz 超・帯域幅 400Hz 未満の根を低い順に F1〜F4。見つからない番号は「—」。有声のときだけ。スペクトログラム上の色付きの点（白 F1、橙 F2、水色 F3、緑 F4）も同じ値。`],
+      ['Spectral Tilt（dB/oct）', '倍音（h·F0 ± 3% の最大 dB、5kHz まで、3 本以上）の強さを log2(周波数) に対して直線回帰した傾き。マイナスが大きいほど高い倍音が弱い（柔らかい声）。'],
+      ['HNR（dB）', '自己相関法（簡易版）。F0 の周期の前後 ±1 サンプルで、直近 3 周期ぶんの正規化相関 r の最大値を取り 10·log10(r/(1−r))。r は 0.9999 で頭打ち（最大 40dB）。高いほど雑音・息が少ない。'],
+      ['Jitter / Shimmer（%）', '直近 0.4 秒がすべて有声のとき、波形の正のピークを 1 周期ずつ追跡。Jitter＝隣り合う周期の差の平均÷周期の平均×100、Shimmer＝隣り合うピーク振幅の差の平均÷振幅の平均×100（local）。10 周期以上必要。約 4 フレームごとに再計算。Praat の値と完全には一致しない簡易版だが、参照音声とマイクには同じ方法を使う。'],
       ['解析頻度と描画', `解析は ${I.N === 4096 ? 512 : '—'} サンプルごと（${I.sr} Hz なら約 ${(I.sr / 512).toFixed(0)} 回/秒）に Worker で計算。描画は画面のフレームごと（requestAnimationFrame）で、両者は独立。スペクトルの棒の減衰は見た目だけの処理で、数値には使っていない。`],
     ];
     $('defList').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');

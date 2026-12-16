@@ -18,30 +18,29 @@ body{min-height:100vh;overflow-x:hidden;padding-bottom:env(safe-area-inset-botto
 .ic{width:24px;height:24px;flex:none} .ic.sm{width:18px;height:18px}
 
 /* ---------- hero ---------- */
-.hero{position:relative;height:210px;overflow:hidden;border-bottom:1px solid var(--line)}
-.skyline{position:absolute;left:0;right:0;bottom:0;width:100%;height:120px}
-.logo-wrap{position:relative;z-index:2;padding:34px 22px 0}
-.logo{margin:0;font-family:"Great Vibes",cursive;font-weight:400;font-size:clamp(54px,15vw,80px);line-height:1;
+.hero{position:relative;height:105px;overflow:hidden;border-bottom:1px solid var(--line)}
+.skyline{position:absolute;left:0;right:0;bottom:0;width:100%;height:60px}
+.logo-wrap{position:relative;z-index:2;padding:12px 18px 0;display:flex;flex-wrap:wrap;align-items:flex-end;column-gap:14px}
+.logo{margin:0;font-family:"Great Vibes",cursive;font-weight:400;font-size:clamp(38px,11vw,50px);line-height:1;
   background:linear-gradient(100deg,#ffd6f6 0%,#ff7be5 35%,#c38bff 70%,#8fb0ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
   filter:drop-shadow(0 0 14px rgba(255,95,210,.55));display:inline-flex;align-items:flex-start}
-.logo-sakura{width:26px;height:26px;color:#ff9be8;margin-left:4px;filter:drop-shadow(0 0 6px #ff5fd2)}
-.orbit{position:absolute;left:4px;top:40px;width:min(360px,92vw);height:84px;border-radius:50%;border:2px solid rgba(255,140,235,.55);
+.logo-sakura{width:18px;height:18px;color:#ff9be8;margin-left:4px;filter:drop-shadow(0 0 6px #ff5fd2)}
+.orbit{position:absolute;left:2px;top:14px;width:min(250px,70vw);height:54px;border-radius:50%;border:2px solid rgba(255,140,235,.55);
   transform:rotate(-12deg);box-shadow:0 0 14px rgba(255,95,210,.4);border-left-color:transparent;border-bottom-color:rgba(255,140,235,.2)}
-.tagline{margin:2px 0 0 60px;font:600 12px "Exo 2";letter-spacing:.12em;color:#d8cfff}
+.tagline{margin:0 0 6px;font:600 11px "Exo 2";letter-spacing:.12em;color:#d8cfff}
 .slashes{color:var(--pink);letter-spacing:-2px;font-weight:700;margin-left:6px}
-.phase-tag{display:inline-block;margin:12px 0 0;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font:600 11px "Exo 2";letter-spacing:.08em;color:var(--cyan);background:rgba(10,8,32,.55)}
+.phase-tag{display:inline-block;margin:6px 0 0;padding:3px 9px;border:1px solid var(--line);border-radius:999px;font:600 11px "Exo 2";letter-spacing:.08em;color:var(--cyan);background:rgba(10,8,32,.55)}
 .petal{position:absolute;color:#ff8be6;opacity:.75;filter:drop-shadow(0 0 6px #ff5fd2);animation:fall 12s linear infinite}
 .petal.p1{width:16px;height:16px;right:12%;top:-10px}
 .petal.p2{width:11px;height:11px;right:36%;top:-20px;animation-delay:-4s;animation-duration:15s}
 .petal.p3{width:13px;height:13px;right:4%;top:-30px;animation-delay:-8s;animation-duration:10s}
-@keyframes fall{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(-120px,260px) rotate(540deg)}}
+@keyframes fall{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(-90px,140px) rotate(540deg)}}
 
 /* ---------- layout ---------- */
 .grid{display:grid;gap:14px;padding:16px;max-width:1180px;margin:0 auto}
 @media (min-width:900px){
-  .grid{grid-template-columns:340px 1fr}
-  .rec-card{grid-row:span 2;align-self:start}
-  .stats{grid-column:2}
+  .grid{grid-template-columns:1fr 1fr}
+  .wide{grid-column:1/-1}
   .settings,.roadmap{grid-column:auto;align-self:start}
   .defs{grid-column:1/-1}
 }
@@ -71,7 +70,8 @@ body{min-height:100vh;overflow-x:hidden;padding-bottom:env(safe-area-inset-botto
 .rec-label{margin-top:14px;font:600 15px "Exo 2";letter-spacing:.24em;color:#e7dfff}
 .rec-time{margin-top:4px;font:600 22px "Exo 2";color:var(--cyan);font-variant-numeric:tabular-nums}
 .rec-time .muted{font-size:13px}
-.toasts{width:100%;display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.toasts{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}
+.toasts:empty{display:none}
 .toast{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(14,10,40,.8);font-size:13px;line-height:1.5}
 .toast.warn{border-color:rgba(255,95,210,.6)} .toast.warn .ic{color:var(--pink)}
 .toast.info .ic{color:var(--cyan)}
@@ -143,3 +143,25 @@ code{font-family:"Exo 2",monospace;color:#ffb8ee}
 .hint{margin:8px 0 0;line-height:1.6}
 .tile.done{border-color:rgba(89,216,255,.5);color:#bfefff}
 .tile.done .lock{color:var(--cyan)}
+
+/* ---------- mic buttons in each card ---------- */
+.mic-btn{display:inline-flex;align-items:center;gap:5px;font:700 12px "Exo 2";letter-spacing:.06em;color:#ffe3f8;cursor:pointer;
+  padding:5px 11px 5px 8px;border-radius:999px;border:1px solid rgba(255,95,210,.7);
+  background:radial-gradient(circle at 30% 30%,#7b3cff,#3a1a8c 70%);box-shadow:0 0 12px rgba(255,95,210,.45);-webkit-tap-highlight-color:transparent;font-variant-numeric:tabular-nums}
+.mic-btn .ic{filter:drop-shadow(0 0 4px #ff7be5)}
+.mic-btn.on{background:radial-gradient(circle at 30% 30%,#ff4fa8,#8a1f8f 75%);animation:micpulse 1.6s ease-out infinite}
+.mic-btn:active{transform:scale(.96)}
+@keyframes micpulse{0%{box-shadow:0 0 0 0 rgba(255,79,168,.6)}100%{box-shadow:0 0 0 10px rgba(255,79,168,0)}}
+
+/* ---------- timbre ---------- */
+.timbre-grid{display:grid;gap:14px}
+@media (min-width:700px){.timbre-grid{grid-template-columns:1fr 1fr}}
+.tb-title{font:600 13px "Exo 2","Noto Sans JP";color:#d9d0ff;margin-bottom:6px}
+.tb-cap{margin-top:5px}
+.fm-row{display:grid;grid-template-columns:auto 1fr auto 1fr auto 1fr auto 1fr;gap:4px 6px;align-items:baseline;font-size:12px;margin-bottom:8px}
+.fm-row b{color:#fff;font-size:15px}
+.fm{font-weight:700}.f1{color:#ffffff}.f2{color:#ffb35f}.f3{color:#59d8ff}.f4{color:#9dff8a}
+.cv-vowel{height:200px}.cv-mfcc{height:130px}
+.kv4{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.kv4>div{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;gap:6px;padding:8px 10px;border-radius:10px;background:rgba(16,12,44,.7);border:1px solid rgba(170,120,255,.25);font-size:12px;color:var(--muted)}
+.kv4 b{color:#fff;font-size:17px;text-align:right}.kv4 i{font-style:normal;font-size:10px}

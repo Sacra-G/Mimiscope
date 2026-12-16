@@ -35,6 +35,18 @@ AudioWorklet と Worker はメインスレッドを経由せず直接つなが�
 | スペクトル | 4096点 Hann FFT。10·log10\|X\|² − 20·log10(N/4)（振幅Aの正弦波のピーク＝20·log10 A） | dB |
 | スペクトル重心 | 同じFFTのパワーで重み付けした周波数の平均 Σf·P/ΣP（50〜8000Hz）。RMSがゲート未満なら null | Hz |
 
+## 音色の特徴量（Phase 3）
+
+| 特徴量 | 方法 | 単位 |
+|---|---|---|
+| MFCC c0〜c12 | 25ms・プリエンファシス0.97・Hamming・2048点FFTパワー → 26本のメル三角フィルタ（0〜8kHz）→ ln → 直交DCT-II | なし |
+| F1〜F4 | 約11kHzに間引き → 30ms Hamming → プリエンファシス(50Hz〜) → 自己相関法LPC（次数10、Levinson-Durbin）→ 多項式の根（Durand–Kerner）。90Hz超・帯域幅400Hz未満を低い順に。足りなければ null | Hz |
+| Spectral Tilt | 倍音（h·F0±3%の最大dB、5kHzまで、3本以上）を log2(周波数) に回帰した傾き | dB/oct |
+| HNR | 周期τ±1サンプルでの直近3周期の正規化相関rの最大 → 10·log10(r/(1−r))。r≤0.9999（最大40dB） | dB |
+| Jitter / Shimmer（local） | 直近0.4秒がすべて有声のとき、正のピークを周期ごとに追跡。隣接周期差の平均÷平均周期、隣接ピーク振幅差の平均÷平均振幅。10周期以上 | % |
+
+いずれも無声・無音のフレームでは null（MFCC は RMS がゲート以上なら計算）。`node test/timbre.test.js` で、答えが分かっている合成音に対する値を確認できる（フォルマント 700/1220/2600/3400Hz → 755/1245/2568/3314、Tilt −6/−12 → −6.1/−12.1、HNR 30/15dB → 30.1/15.0 など）。Jitter/Shimmer は Praat と完全には一致しない簡易版。
+
 ## 3D の写像（Phase 2、固定スケール）
 
 | 要素 | 特徴量 | 正規化 |
@@ -53,7 +65,7 @@ F0・重心のどちらかが無いフレームは描かない。前後50ms以�
 
 - [x] Phase 1：リアルタイム音声取得（マイク開始・停止、音量、RMS、F0、FFT、処理分離）
 - [x] Phase 2：Three.js による3D可視化（特徴量→座標、軌跡、色、カメラ操作、30秒保持）
-- [ ] Phase 3：音色分析（MFCC、F1〜F4、Spectral Centroid / Tilt、HNR、Jitter / Shimmer）
+- [x] Phase 3：音色分析（MFCC、F1〜F4、Spectral Centroid / Tilt、HNR、Jitter / Shimmer）
 - [ ] Phase 4：声の比較（参照音声アップロード、同時可視化、時間同期、誤差表示、区間比較）
 
 開発仕様は [docs/SPEC.md](docs/SPEC.md)。
