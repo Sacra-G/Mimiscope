@@ -1,0 +1,333 @@
+// メインスレッド：UI と描画だけを担当。解析は analysis-worker.js、取得は capture-worklet.js。
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const HISTORY_SEC = 30;      // 特徴量の履歴（Phase 2 の軌跡用）
+  const PITCH_WIN_SEC = 10;    // Pitch Track の表示幅
+  const DB_FLOOR = -90, DB_TOP = 0;
+  const FMIN = 60, FMAX = 8000;
+  const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const SOLFA = ['ド', 'ド#', 'レ', 'レ#', 'ミ', 'ファ', 'ファ#', 'ソ', 'ソ#', 'ラ', 'ラ#', 'シ'];
+
+  const st = {
+    running: false, ctx: null, stream: null, node: null, worker: null, sink: null,
+    startT: 0, latest: null, pendingCols: [], hist: [], rate: 0, load: 0, peakDb: -Infinity, peakT: 0,
+    info: null,
+  };
+
+  // ---------- toasts ----------
+  function toast(kind, text, ms) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + kind;
+    const icon = kind === 'warn' ? 'ic-warn' : kind === 'ok' ? 'ic-check' : 'ic-info';
+    el.innerHTML = `<svg class="ic sm"><use href="#${icon}"/></svg><span></span>`;
+    el.querySelector('span').textContent = text;
+    $('toasts').prepend(el);
+    while ($('toasts').children.length > 2) $('toasts').lastChild.remove();
+    if (ms) setTimeout(() => el.remove(), ms);
+    return el;
+  }
+
+  // ---------- start / stop ----------
+  async function start() {
+    if (!window.isSecureContext) { toast('warn', 'マイクは HTTPS のページでのみ使えます。'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { toast('warn', 'このブラウザはマイク入力に対応していません。'); return; }
+    if (!window.AudioWorkletNode) { toast('warn', 'このブラウザは AudioWorklet に対応していません。'); return; }
+    setUi('starting');
+    try {
+      st.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: $('optEC').checked,
+          noiseSuppression: $('optNS').checked,
+          autoGainControl: $('optAGC').checked,
+        },
+      });
+    } catch (e) {
+      setUi('idle');
+      toast('warn', e && e.name === 'NotAllowedError' ? 'マイクへのアクセスを許可してください' : 'マイクを開けませんでした：' + (e?.message || e));
+      return;
+    }
+    try {
+      const ctx = st.ctx = new AudioContext({ latencyHint: 'interactive' });
+      await ctx.audioWorklet.addModule('js/capture-worklet.js');
+      const src = ctx.createMediaStreamSource(st.stream);
+      const node = st.node = new AudioWorkletNode(ctx, 'capture-processor', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      const sink = st.sink = ctx.createGain(); sink.gain.value = 0; // keep the graph pulled, never audible
+      const worker = st.worker = new Worker('js/analysis-worker.js');
+      const ch = new MessageChannel();
+      worker.onmessage = onWorker;
+      worker.onerror = (e) => toast('warn', '解析処理でエラー：' + e.message);
+      worker.postMessage({ type: 'init', sampleRate: ctx.sampleRate, port: ch.port2 }, [ch.port2]);
+      node.port.postMessage({ port: ch.port1 }, [ch.port1]);
+      src.connect(node); node.connect(sink); sink.connect(ctx.destination);
+      if (ctx.state === 'suspended') await ctx.resume();
+      st.running = true; st.startT = performance.now(); st.hist = []; st.pendingCols = []; st.latest = null;
+      $('srInfo').textContent = (ctx.sampleRate / 1000).toFixed(1) + ' kHz';
+      clearCanvas($('sgCv'));
+      setUi('on');
+    } catch (e) {
+      stop();
+      toast('warn', '音声処理を開始できませんでした：' + (e?.message || e));
+    }
+  }
+
+  function stop() {
+    st.running = false;
+    try { st.node?.port.postMessage({ stop: true }); } catch (_) {}
+    st.stream?.getTracks().forEach((t) => t.stop());
+    st.worker?.terminate();
+    st.ctx?.close();
+    Object.assign(st, { stream: null, node: null, worker: null, ctx: null, sink: null });
+    setUi('idle');
+  }
+
+  function setUi(mode) {
+    const b = $('recBtn');
+    b.classList.toggle('on', mode === 'on');
+    b.setAttribute('aria-pressed', mode === 'on');
+    $('recIcon').setAttribute('href', mode === 'on' ? '#ic-stop' : '#ic-mic');
+    $('recLabel').textContent = mode === 'on' ? 'TAP TO STOP' : mode === 'starting' ? 'STARTING…' : 'TAP TO REC';
+    $('liveDot').classList.toggle('on', mode === 'on');
+    if (mode === 'idle') { $('rateVal').textContent = '—'; $('loadVal').textContent = '—'; }
+  }
+
+  $('recBtn').addEventListener('click', () => (st.running ? stop() : start()));
+  for (const id of ['optNS', 'optEC', 'optAGC']) {
+    $(id).addEventListener('change', async () => {
+      if (st.running) { stop(); await start(); toast('info', '入力設定を変えて再開しました', 2500); }
+    });
+  }
+
+  // ---------- worker messages ----------
+  function onWorker(e) {
+    const m = e.data;
+    if (m.type === 'ready') { st.info = m; renderDefs(m); return; }
+    if (m.type === 'perf') { st.rate = m.rate; st.load = m.load; return; }
+    if (m.type !== 'frame') return;
+    st.latest = m;
+    st.pendingCols.push(m.spec);
+    if (st.pendingCols.length > 400) st.pendingCols.splice(0, st.pendingCols.length - 400);
+    st.hist.push({ t: m.t, f0: m.f0, rmsDb: m.rmsDb, fixed: m.octaveFixed });
+    const cut = m.t - HISTORY_SEC;
+    let k = 0; while (k < st.hist.length && st.hist[k].t < cut) k++;
+    if (k) st.hist.splice(0, k);
+  }
+
+  // ---------- helpers ----------
+  function fitC(c) {
+    const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+    const w = Math.max(1, (r.width * d) | 0), h = Math.max(1, (r.height * d) | 0);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; }
+    return false;
+  }
+  function clearCanvas(c) { fitC(c); const g = c.getContext('2d'); g.fillStyle = '#0a0822'; g.fillRect(0, 0, c.width, c.height); }
+  const yLog = (f, H, lo, hi) => H * (1 - Math.log(f / lo) / Math.log(hi / lo));
+  const fLog = (y, H, lo, hi) => lo * Math.pow(hi / lo, 1 - y / H);
+  const midiOf = (f) => 69 + 12 * Math.log2(f / 440);
+  const noteName = (m) => NOTE[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+
+  // Colour map (neon purple), built like the LUT in the 歌声まね練習 tool
+  const LUT = [];
+  {
+    const stops = [[10, 8, 34], [40, 20, 110], [110, 40, 200], [200, 60, 220], [255, 95, 210], [255, 190, 240], [255, 255, 255]];
+    for (let i = 0; i < 256; i++) {
+      const x = i / 255 * (stops.length - 1), k = Math.min(stops.length - 2, x | 0), f = x - k;
+      LUT.push(stops[k].map((c, j) => (c + (stops[k + 1][j] - c) * f) | 0));
+    }
+  }
+  const lutIdx = (db) => Math.max(0, Math.min(255, ((db - DB_FLOOR) / (DB_TOP - DB_FLOOR) * 255) | 0));
+
+  // ---------- draw: spectrum bars ----------
+  const BARS = 56;
+  const barSmooth = new Float32Array(BARS).fill(DB_FLOOR);
+  function drawBars() {
+    const c = $('specBars'); fitC(c);
+    const g = c.getContext('2d'), W = c.width, H = c.height, d = devicePixelRatio || 1;
+    g.clearRect(0, 0, W, H);
+    // grid
+    g.strokeStyle = 'rgba(140,120,255,.12)'; g.lineWidth = 1;
+    for (const db of [-20, -40, -60, -80]) { const y = H * (db - DB_TOP) / (DB_FLOOR - DB_TOP); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    g.fillStyle = 'rgba(157,149,201,.7)'; g.font = `${9 * d}px "Exo 2"`;
+    for (const db of [-20, -40, -60]) g.fillText(db + 'dB', 4 * d, H * (db - DB_TOP) / (DB_FLOOR - DB_TOP) - 3 * d);
+    const m = st.latest;
+    const gap = 2 * d, bw = (W - gap * (BARS - 1)) / BARS;
+    const grad = g.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, '#ff4fd8'); grad.addColorStop(.5, '#9b5cff'); grad.addColorStop(1, '#4fb8ff');
+    for (let i = 0; i < BARS; i++) {
+      let v = DB_FLOOR;
+      if (m && st.running) {
+        const f0 = FMIN * Math.pow(FMAX / FMIN, i / BARS), f1 = FMIN * Math.pow(FMAX / FMIN, (i + 1) / BARS);
+        const b0 = Math.max(1, Math.floor(f0 / m.binHz)), b1 = Math.min(m.spec.length - 1, Math.max(b0, Math.ceil(f1 / m.binHz)));
+        for (let b = b0; b <= b1; b++) if (m.spec[b] > v) v = m.spec[b];
+      }
+      // visual smoothing only (decay); numbers shown elsewhere are raw
+      barSmooth[i] = v > barSmooth[i] ? v : barSmooth[i] - 1.2;
+      const h = Math.max(2 * d, H * (barSmooth[i] - DB_FLOOR) / (DB_TOP - DB_FLOOR));
+      g.fillStyle = grad; g.shadowColor = 'rgba(200,90,255,.7)'; g.shadowBlur = 8 * d;
+      g.fillRect(i * (bw + gap), H - h, bw, h);
+    }
+    g.shadowBlur = 0;
+    // F0 marker
+    if (m && m.f0 && st.running) {
+      const x = W * Math.log(m.f0 / FMIN) / Math.log(FMAX / FMIN);
+      g.strokeStyle = '#59d8ff'; g.lineWidth = 1.5 * d; g.setLineDash([4 * d, 4 * d]);
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#59d8ff'; g.font = `bold ${10 * d}px "Exo 2"`; g.fillText('F0', x + 4 * d, 12 * d);
+    }
+  }
+
+  // ---------- draw: pitch track ----------
+  const P_LO = 65, P_HI = 1050;
+  function drawPitch() {
+    const c = $('pitchCv'); fitC(c);
+    const g = c.getContext('2d'), W = c.width, H = c.height, d = devicePixelRatio || 1;
+    g.clearRect(0, 0, W, H);
+    g.font = `${9.5 * d}px "Exo 2"`;
+    for (let midi = 36; midi <= 84; midi += 12) {
+      const y = yLog(440 * 2 ** ((midi - 69) / 12), H, P_LO, P_HI);
+      g.fillStyle = 'rgba(140,120,255,.18)'; g.fillRect(0, y, W, 1);
+      g.fillStyle = 'rgba(157,149,201,.85)'; g.fillText(noteName(midi), 4 * d, y - 3 * d);
+    }
+    for (let midi = 36; midi <= 84; midi++) {
+      if ([1, 3, 6, 8, 10].includes(midi % 12) || midi % 12 === 0) continue;
+      const y = yLog(440 * 2 ** ((midi - 69) / 12), H, P_LO, P_HI);
+      g.fillStyle = 'rgba(140,120,255,.06)'; g.fillRect(28 * d, y, W, 1);
+    }
+    const h = st.hist; if (!h.length) return;
+    const tEnd = h[h.length - 1].t, t0 = tEnd - PITCH_WIN_SEC;
+    const xOf = (t) => W * (t - t0) / PITCH_WIN_SEC;
+    // loudness ribbon at bottom
+    g.fillStyle = 'rgba(79,139,255,.16)';
+    for (const p of h) { if (p.t < t0) continue; const a = Math.max(0, (p.rmsDb + 70) / 70); g.fillRect(xOf(p.t), H - a * 18 * d, 2 * d, a * 18 * d); }
+    // F0 line (breaks where unvoiced; no interpolation across gaps)
+    g.lineWidth = 2.4 * d; g.lineJoin = 'round'; g.strokeStyle = '#ff5fd2'; g.shadowColor = '#ff5fd2'; g.shadowBlur = 10 * d;
+    g.beginPath(); let pen = false, prev = null;
+    for (const p of h) {
+      if (p.t < t0) continue;
+      if (!p.f0 || (prev && p.t - prev.t > 0.05)) { pen = false; }
+      if (p.f0) { const x = xOf(p.t), y = yLog(p.f0, H, P_LO, P_HI); if (pen) g.lineTo(x, y); else g.moveTo(x, y); pen = true; }
+      prev = p;
+    }
+    g.stroke(); g.shadowBlur = 0;
+    // octave-corrected frames
+    g.fillStyle = '#59d8ff';
+    for (const p of h) if (p.t >= t0 && p.fixed && p.f0) g.fillRect(xOf(p.t) - d, yLog(p.f0, H, P_LO, P_HI) - d, 2 * d, 2 * d);
+  }
+
+  // ---------- draw: spectrogram (scrolls by analysis frames, not by display frames) ----------
+  let sgCol = null;
+  function drawSpectrogram() {
+    const c = $('sgCv');
+    const g = c.getContext('2d');
+    if (fitC(c)) clearCanvas(c);
+    const W = c.width, H = c.height, d = devicePixelRatio || 1;
+    const cols = st.pendingCols; st.pendingCols = [];
+    const m = st.latest;
+    if (cols.length && m) {
+      const step = Math.max(1, Math.round(1.5 * d));
+      const n = Math.min(cols.length, Math.floor(W / step));
+      const use = cols.slice(cols.length - n);
+      g.drawImage(c, -step * n, 0);
+      if (!sgCol || sgCol.width !== step || sgCol.height !== H) sgCol = g.createImageData(step, H);
+      for (let k = 0; k < n; k++) {
+        const spec = use[k];
+        for (let y = 0; y < H; y++) {
+          const fb = fLog(y, H, FMIN, FMAX) / m.binHz, i0 = Math.min(spec.length - 2, fb | 0), fr = fb - i0;
+          const v = spec[i0] * (1 - fr) + spec[i0 + 1] * fr, col = LUT[lutIdx(v)];
+          for (let x = 0; x < step; x++) { const o = (y * step + x) * 4; sgCol.data[o] = col[0]; sgCol.data[o + 1] = col[1]; sgCol.data[o + 2] = col[2]; sgCol.data[o + 3] = 255; }
+        }
+        g.putImageData(sgCol, W - step * (n - k), 0);
+      }
+    }
+    // labels drawn on a separate overlay pass each time (cheap)
+    const ov = ensureOverlay(c);
+    if (ov.dirty || ov.w !== W || ov.h !== H) {
+      const og = ov.cv.getContext('2d'); ov.cv.width = W; ov.cv.height = H; og.clearRect(0, 0, W, H);
+      og.font = `${9.5 * d}px "Exo 2"`;
+      for (const [f, t] of [[100, '100'], [250, '250'], [500, '500'], [1000, '1k'], [2000, '2k'], [4000, '4k']]) {
+        const y = yLog(f, H, FMIN, FMAX); og.fillStyle = 'rgba(255,255,255,.14)'; og.fillRect(0, y, W, 1);
+        og.fillStyle = 'rgba(220,210,255,.85)'; og.fillText(t + 'Hz', 4 * d, y - 3 * d);
+      }
+      ov.w = W; ov.h = H; ov.dirty = false;
+    }
+  }
+  function ensureOverlay(c) {
+    if (c._ov) return c._ov;
+    const o = document.createElement('canvas');
+    Object.assign(o.style, { position: 'absolute', pointerEvents: 'none' });
+    c.parentElement.style.position = 'relative';
+    c.parentElement.appendChild(o);
+    const place = () => { Object.assign(o.style, { left: c.offsetLeft + 'px', top: c.offsetTop + 'px', width: c.offsetWidth + 'px', height: c.offsetHeight + 'px' }); };
+    place(); addEventListener('resize', () => { place(); c._ov.dirty = true; });
+    c._ov = { cv: o, dirty: true, w: 0, h: 0 };
+    return c._ov;
+  }
+
+  // ---------- numbers (throttled) ----------
+  let lastNum = 0;
+  function updateNumbers(now) {
+    if (now - lastNum < 90) return; lastNum = now;
+    const m = st.latest;
+    if (!st.running || !m) {
+      $('f0Val').textContent = '—'; $('noteVal').textContent = '—'; $('centVal').textContent = ''; $('apVal').textContent = 'aperiodicity —';
+      $('rmsVal').textContent = '—'; $('rmsBar').style.width = '0'; $('rmsPeak').style.left = '0';
+      return;
+    }
+    if (m.f0) {
+      const mid = midiOf(m.f0), n = Math.round(mid), cents = Math.round((mid - n) * 100);
+      $('f0Val').textContent = m.f0.toFixed(1);
+      $('noteVal').textContent = `${noteName(n)}（${SOLFA[((n % 12) + 12) % 12]}）`;
+      $('centVal').textContent = (cents >= 0 ? '+' : '') + cents + '¢' + (m.octaveFixed ? ' ・oct補正' : '');
+    } else {
+      $('f0Val').textContent = '—'; $('noteVal').textContent = '無声／検出なし'; $('centVal').textContent = '';
+    }
+    $('apVal').textContent = 'aperiodicity ' + (m.aperiodicity != null ? m.aperiodicity.toFixed(2) : '—');
+    const db = m.rmsDb;
+    $('rmsVal').textContent = isFinite(db) ? db.toFixed(1) : '−∞';
+    const pct = (v) => Math.max(0, Math.min(100, (v + 80) / 80 * 100));
+    $('rmsBar').style.width = pct(db) + '%';
+    if (db > st.peakDb || now - st.peakT > 1500) { st.peakDb = db; st.peakT = now; }
+    $('rmsPeak').style.left = pct(st.peakDb) + '%';
+    $('rateVal').textContent = st.rate ? st.rate.toFixed(0) : '—';
+    $('loadVal').textContent = st.load ? (st.load * 100).toFixed(1) : '—';
+  }
+
+  // ---------- render loop ----------
+  let fpsN = 0, fpsT = performance.now();
+  function loop(now) {
+    requestAnimationFrame(loop);
+    fpsN++;
+    if (now - fpsT > 1000) { $('fpsVal').textContent = Math.round(fpsN * 1000 / (now - fpsT)); fpsN = 0; fpsT = now; }
+    drawBars();
+    drawPitch();
+    drawSpectrogram();
+    updateNumbers(now);
+    if (st.running) {
+      const s = Math.floor((now - st.startT) / 1000);
+      $('elapsed').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    }
+  }
+
+  // ---------- definitions panel ----------
+  function renderDefs(m) {
+    const C = m.consts, I = m.info;
+    const rows = [
+      ['RMS（dBFS）', `直近 ${C.RMS_SEC * 1000}ms（${I.rmsLen} サンプル）の矩形窓での二乗平均平方根を 20·log10 したもの。フルスケールの正弦波が −3.0 dBFS。`],
+      ['F0（Hz）', `YIN。窓 ${C.YIN_WIN_SEC * 1000}ms、探索 ${C.F0_MIN}〜${C.F0_MAX}Hz、閾値 ${C.YIN_THRESHOLD}、放物線補間。閾値を下回らない、または RMS が ${C.RMS_GATE_DB}dBFS 未満なら「検出なし」とし、値を補わない。`],
+      ['aperiodicity（0〜1）', 'YIN の累積平均正規化差分 d′(τ) の値。小さいほど周期的（はっきりした声）。'],
+      ['オクターブ補正', '直近 7 フレームの生 F0 の中央値に対して 1.8 倍超なら ÷2、0.56 倍未満なら ×2。補正したフレームは Pitch Track に水色の点で表示。'],
+      ['スペクトル（dB）', `${I.N} 点 Hann 窓 FFT（分解能 ${I.binHz.toFixed(2)}Hz）。10·log10|X|² − 20·log10(N/4)。振幅 A の正弦波のピークが 20·log10(A) dB になる正規化。${C.SPEC_MAX_HZ}Hz まで。`],
+      ['解析頻度と描画', `解析は ${I.N === 4096 ? 512 : '—'} サンプルごと（${I.sr} Hz なら約 ${(I.sr / 512).toFixed(0)} 回/秒）に Worker で計算。描画は画面のフレームごと（requestAnimationFrame）で、両者は独立。スペクトルの棒の減衰は見た目だけの処理で、数値には使っていない。`],
+    ];
+    $('defList').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  }
+  renderDefs({
+    consts: { RMS_SEC: 0.04, YIN_WIN_SEC: 0.025, F0_MIN: 70, F0_MAX: 1000, YIN_THRESHOLD: 0.15, RMS_GATE_DB: -55, SPEC_MAX_HZ: 8000 },
+    info: { rmsLen: 1920, N: 4096, binHz: 48000 / 4096, sr: 48000 },
+  });
+
+  clearCanvas($('sgCv'));
+  requestAnimationFrame(loop);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) st.pendingCols = []; });
+})();

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0820">
+<title>Mimiscope — 3D Voice Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Exo+2:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="sakura" viewBox="-12 -12 24 24">
+      <g fill="currentColor">
+        <path id="petal" d="M0 -1.5 C-4 -5 -3.5 -10 0 -11 C3.5 -10 4 -5 0 -1.5Z M-1 -11 L0 -9 L1 -11Z" />
+        <use href="#petal" transform="rotate(72)"/><use href="#petal" transform="rotate(144)"/>
+        <use href="#petal" transform="rotate(216)"/><use href="#petal" transform="rotate(288)"/>
+      </g>
+      <circle r="1.6" fill="#fff" opacity=".85"/>
+    </symbol>
+    <symbol id="ic-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="ic-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></symbol>
+    <symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="ic-warn" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v6M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="ic-star" viewBox="0 0 24 24"><path d="M12 2.5l1.9 6.2 6.6.1-5.3 3.9 2 6.3L12 15.2 6.8 19l2-6.3-5.3-3.9 6.6-.1z" fill="currentColor"/></symbol>
+    <symbol id="ic-wave" viewBox="0 0 24 24"><path d="M2 12h3l2-6 3 12 3-14 3 16 2-8h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="ic-cube" viewBox="0 0 24 24"><path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2zM3.5 7.2L12 12l8.5-4.8M12 12v9.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="ic-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 16.5l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="ic-compare" viewBox="0 0 24 24"><path d="M4 18c3-9 5-9 8-3s5 6 8-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 10c3-5 5-5 8-1s5 4 8-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity=".55"/></symbol>
+    <symbol id="ic-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="bg-glow"></div>
+
+<header class="hero">
+  <svg class="skyline" viewBox="0 0 1200 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b44cff" stop-opacity=".0"/><stop offset="1" stop-color="#b44cff" stop-opacity=".45"/></linearGradient></defs>
+    <rect width="1200" height="120" fill="url(#sky)"/>
+    <g id="city" transform="translate(400 0)">
+    <g fill="#140f35">
+      <path d="M0 120V92h14V80h10v12h8V70h16v50zM52 120V86h12V74h14v46zM84 120V96h20V82h10v38zM118 120V66h18v54zM140 120V88h12V78h18v42z"/>
+      <path d="M300 120V30l3-6 3 6v14h4l4 18h-3l6 30h-4l6 28z" />
+      <path d="M296 120l4-28h-4l6-30h-3l4-18h4"/>
+      <path d="M190 120V84h16V72h12v48zM222 120V94h20V80h14v40zM262 120V74h18v46zM330 120V90h14V78h16v42zM364 120V84h12V72h24v48z"/>
+    </g>
+    <g fill="#ff7be5" opacity=".75">
+      <rect x="122" y="72" width="3" height="3"/><rect x="129" y="80" width="3" height="3"/><rect x="266" y="82" width="3" height="3"/><rect x="273" y="92" width="3" height="3"/>
+      <rect x="370" y="90" width="3" height="3"/><rect x="384" y="80" width="3" height="3"/><rect x="58" y="94" width="3" height="3"/><rect x="198" y="92" width="3" height="3"/>
+    </g>
+    </g>
+    <use href="#city" transform="translate(800 0) scale(-1 1)"/>
+    <use href="#city" transform="translate(400 0)"/>
+  </svg>
+  <svg class="petal p1"><use href="#sakura"/></svg>
+  <svg class="petal p2"><use href="#sakura"/></svg>
+  <svg class="petal p3"><use href="#sakura"/></svg>
+  <div class="logo-wrap">
+    <div class="orbit"></div>
+    <h1 class="logo">Mimiscope<svg class="logo-sakura"><use href="#sakura"/></svg></h1>
+    <p class="tagline">Voice Mimicry Studio <span class="slashes">////</span></p>
+    <p class="phase-tag">3D Voice Analyzer · Phase 1</p>
+  </div>
+</header>
+
+<main class="grid">
+
+  <section class="rec-card card" aria-label="録音">
+    <button id="recBtn" class="rec-btn" aria-pressed="false">
+      <span class="ring r1"></span><span class="ring r2"></span>
+      <span class="core"><svg class="ic"><use id="recIcon" href="#ic-mic"/></svg></span>
+    </button>
+    <div id="recLabel" class="rec-label">TAP TO REC</div>
+    <div class="rec-time"><span id="elapsed">00:00</span><span class="muted"> / 30s 保持</span></div>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+  </section>
+
+  <section class="card spectrum-card">
+    <div class="card-head">
+      <span class="dot" id="liveDot"></span>
+      <h2>Live Spectrum</h2>
+      <span class="spacer"></span>
+      <span class="mono" id="srInfo">— kHz</span>
+    </div>
+    <canvas id="specBars" class="cv cv-bars"></canvas>
+    <div class="axis-row mono"><span>60Hz</span><span>250</span><span>1k</span><span>4k</span><span>8kHz</span></div>
+  </section>
+
+  <section class="stats">
+    <div class="card stat">
+      <div class="stat-head"><svg class="ic sm"><use href="#ic-wave"/></svg>F0 <span class="unit">YIN</span></div>
+      <div class="big mono"><span id="f0Val">—</span><span class="unit"> Hz</span></div>
+      <div class="sub"><span id="noteVal">—</span> <span id="centVal" class="mono"></span></div>
+      <div class="sub muted mono" id="apVal">aperiodicity —</div>
+    </div>
+    <div class="card stat">
+      <div class="stat-head"><svg class="ic sm"><use href="#ic-layers"/></svg>RMS <span class="unit">dBFS</span></div>
+      <div class="big mono"><span id="rmsVal">—</span></div>
+      <div class="meter"><div id="rmsBar" class="meter-fill"></div><div id="rmsPeak" class="meter-peak"></div></div>
+      <div class="meter-scale mono"><span>-80</span><span>-40</span><span>-20</span><span>0</span></div>
+    </div>
+    <div class="card stat">
+      <div class="stat-head"><svg class="ic sm"><use href="#ic-cube"/></svg>Engine</div>
+      <div class="kv mono"><span>解析</span><b id="rateVal">—</b><span>Hz</span></div>
+      <div class="kv mono"><span>描画</span><b id="fpsVal">—</b><span>fps</span></div>
+      <div class="kv mono"><span>Worker</span><b id="loadVal">—</b><span>%</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><svg class="ic sm"><use href="#ic-wave"/></svg><h2>Pitch Track</h2><span class="spacer"></span><span class="muted small">直近10秒・音名＝対数軸</span></div>
+    <canvas id="pitchCv" class="cv cv-pitch"></canvas>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><svg class="ic sm"><use href="#ic-layers"/></svg><h2>Spectrogram</h2><span class="spacer"></span><span class="muted small">0〜8kHz・対数軸</span></div>
+    <canvas id="sgCv" class="cv cv-sg"></canvas>
+  </section>
+
+  <section class="card settings">
+    <div class="card-head"><svg class="ic sm"><use href="#ic-mic"/></svg><h2>Input</h2></div>
+    <label class="toggle-row"><svg class="ic sm"><use href="#ic-mic"/></svg><span>ノイズ除去</span><input type="checkbox" id="optNS"><i></i></label>
+    <label class="toggle-row"><svg class="ic sm"><use href="#ic-wave"/></svg><span>エコー除去</span><input type="checkbox" id="optEC"><i></i></label>
+    <label class="toggle-row"><svg class="ic sm"><use href="#ic-star"/></svg><span>自動ゲイン</span><input type="checkbox" id="optAGC"><i></i></label>
+    <p class="note">声の特徴を正しく測るため、どれも既定はオフです。オンにするとブラウザが音を加工するため、倍音や音量の値が変わります。</p>
+  </section>
+
+  <section class="card roadmap">
+    <div class="card-head"><svg class="ic sm"><use href="#ic-star"/></svg><h2>Phases</h2></div>
+    <div class="tiles">
+      <div class="tile on"><svg class="ic"><use href="#ic-mic"/></svg><span>Phase 1</span><small>リアルタイム取得</small></div>
+      <div class="tile"><svg class="ic"><use href="#ic-cube"/></svg><span>Phase 2</span><small>3D可視化</small><svg class="lock"><use href="#ic-lock"/></svg></div>
+      <div class="tile"><svg class="ic"><use href="#ic-layers"/></svg><span>Phase 3</span><small>音色分析</small><svg class="lock"><use href="#ic-lock"/></svg></div>
+      <div class="tile"><svg class="ic"><use href="#ic-compare"/></svg><span>Phase 4</span><small>声の比較</small><svg class="lock"><use href="#ic-lock"/></svg></div>
+    </div>
+  </section>
+
+  <section class="card defs">
+    <details>
+      <summary><svg class="ic sm"><use href="#ic-info"/></svg>特徴量の定義と単位</summary>
+      <dl id="defList"></dl>
+    </details>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <span class="slashes">///</span>
+  <span class="foot-logo">Mimiscope<svg class="logo-sakura"><use href="#sakura"/></svg></span>
+</footer>
+
+<script src="js/main.js"></script>
+</body>
+</html>
