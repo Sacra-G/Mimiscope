@@ -13,6 +13,8 @@
  *            補正したフレームは octaveFixed = true。生値は f0Raw に残す。
  *  - スペクトル : 4096 点 Hann 窓 FFT。dB = 10·log10(|X|²) − 20·log10(N/4)。
  *            この正規化で振幅 A の正弦波のピークが 20·log10(A) dBFS になる。SPEC_MAX_HZ まで保持。
+ *  - スペクトル重心 : 同じ FFT のパワー |X|² を重みにした周波数の平均 Σf·P / ΣP。範囲は
+ *            CENTROID_MIN_HZ〜SPEC_MAX_HZ（直流付近の雑音を除く）。単位 Hz。RMS がゲート未満なら null。
  */
 (function (root) {
   const FFT_N = 4096;
@@ -22,6 +24,7 @@
   const F0_MIN = 70, F0_MAX = 1000;
   const RMS_GATE_DB = -55;
   const SPEC_MAX_HZ = 8000;
+  const CENTROID_MIN_HZ = 50;
 
   function makeFFT(N) {
     const lv = Math.round(Math.log2(N));
@@ -113,9 +116,16 @@
       for (let i = 0; i < N; i++) { re[i] = lin[i] * hann[i]; im[i] = 0; }
       fft(re, im);
       const spec = new Float32Array(nb);
-      for (let b = 0; b < nb; b++) spec[b] = 10 * Math.log10(re[b] * re[b] + im[b] * im[b] + 1e-20) - norm;
+      let pw = 0, pf = 0;
+      const cb0 = Math.ceil(CENTROID_MIN_HZ / binHz);
+      for (let b = 0; b < nb; b++) {
+        const p = re[b] * re[b] + im[b] * im[b];
+        spec[b] = 10 * Math.log10(p + 1e-20) - norm;
+        if (b >= cb0) { pw += p; pf += p * b * binHz; }
+      }
+      const centroid = rmsDb > RMS_GATE_DB && pw > 0 ? pf / pw : null;
 
-      return { rms, rmsDb, f0: voiced ? f0 : null, f0Raw, voiced, octaveFixed, aperiodicity: r.ap, spec, binHz };
+      return { rms, rmsDb, f0: voiced ? f0 : null, f0Raw, voiced, octaveFixed, aperiodicity: r.ap, centroid, spec, binHz };
     }
 
     return { push, frame, info: { sr, N, binHz, nb, rmsLen, yW, tauMin, tauMax } };
@@ -123,7 +133,7 @@
 
   const api = {
     createAnalyzer, makeFFT,
-    CONST: { FFT_N, RMS_SEC, YIN_WIN_SEC, YIN_THRESHOLD, F0_MIN, F0_MAX, RMS_GATE_DB, SPEC_MAX_HZ },
+    CONST: { FFT_N, RMS_SEC, YIN_WIN_SEC, YIN_THRESHOLD, F0_MIN, F0_MAX, RMS_GATE_DB, SPEC_MAX_HZ, CENTROID_MIN_HZ },
   };
   root.MimiDSP = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

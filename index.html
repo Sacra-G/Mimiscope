@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Exo+2:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -64,7 +65,7 @@
     <div class="orbit"></div>
     <h1 class="logo">Mimiscope<svg class="logo-sakura"><use href="#sakura"/></svg></h1>
     <p class="tagline">Voice Mimicry Studio <span class="slashes">////</span></p>
-    <p class="phase-tag">3D Voice Analyzer · Phase 1</p>
+    <p class="phase-tag">3D Voice Analyzer · Phase 2</p>
   </div>
 </header>
 
@@ -78,6 +79,20 @@
     <div id="recLabel" class="rec-label">TAP TO REC</div>
     <div class="rec-time"><span id="elapsed">00:00</span><span class="muted"> / 30s 保持</span></div>
     <div id="toasts" class="toasts" aria-live="polite"></div>
+  </section>
+
+  <section class="card scene-card">
+    <div class="card-head">
+      <svg class="ic sm"><use href="#ic-cube"/></svg><h2>3D Trajectory</h2>
+      <span class="spacer"></span><span class="mono muted small" id="s3dCount">0 点</span>
+      <button id="s3dReset" class="chip-btn" type="button">視点リセット</button>
+    </div>
+    <div id="scene3d" class="scene3d"></div>
+    <div class="legend">
+      <span><i class="lg-y"></i>高さ＝F0</span><span><i class="lg-x"></i>横＝明るさ（重心）</span><span><i class="lg-z"></i>奥＝過去</span>
+      <span class="lg-c">色＝音量 <b class="grad"></b></span><span class="muted">薄い＝息っぽい</span>
+    </div>
+    <p class="hint muted small">ドラッグで回転、ピンチ／ホイールで拡大縮小、2本指で移動。止めても軌跡は残るので、あとから回して見られます。</p>
   </section>
 
   <section class="card spectrum-card">
@@ -103,6 +118,11 @@
       <div class="big mono"><span id="rmsVal">—</span></div>
       <div class="meter"><div id="rmsBar" class="meter-fill"></div><div id="rmsPeak" class="meter-peak"></div></div>
       <div class="meter-scale mono"><span>-80</span><span>-40</span><span>-20</span><span>0</span></div>
+    </div>
+    <div class="card stat">
+      <div class="stat-head"><svg class="ic sm"><use href="#ic-star"/></svg>明るさ <span class="unit">重心 Hz</span></div>
+      <div class="big mono"><span id="cenVal">—</span></div>
+      <div class="sub muted small">高い＝明るく鋭い／低い＝こもる</div>
     </div>
     <div class="card stat">
       <div class="stat-head"><svg class="ic sm"><use href="#ic-cube"/></svg>Engine</div>
@@ -133,8 +153,8 @@
   <section class="card roadmap">
     <div class="card-head"><svg class="ic sm"><use href="#ic-star"/></svg><h2>Phases</h2></div>
     <div class="tiles">
-      <div class="tile on"><svg class="ic"><use href="#ic-mic"/></svg><span>Phase 1</span><small>リアルタイム取得</small></div>
-      <div class="tile"><svg class="ic"><use href="#ic-cube"/></svg><span>Phase 2</span><small>3D可視化</small><svg class="lock"><use href="#ic-lock"/></svg></div>
+      <div class="tile done"><svg class="ic"><use href="#ic-mic"/></svg><span>Phase 1</span><small>リアルタイム取得</small><svg class="lock"><use href="#ic-check"/></svg></div>
+      <div class="tile on"><svg class="ic"><use href="#ic-cube"/></svg><span>Phase 2</span><small>3D可視化</small></div>
       <div class="tile"><svg class="ic"><use href="#ic-layers"/></svg><span>Phase 3</span><small>音色分析</small><svg class="lock"><use href="#ic-lock"/></svg></div>
       <div class="tile"><svg class="ic"><use href="#ic-compare"/></svg><span>Phase 4</span><small>声の比較</small><svg class="lock"><use href="#ic-lock"/></svg></div>
     </div>
@@ -155,5 +175,6 @@
 </footer>
 
 <script src="js/main.js"></script>
+<script type="module" src="js/scene3d.js"></script>
 </body>
 </html>

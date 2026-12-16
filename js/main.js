@@ -14,6 +14,7 @@
     startT: 0, latest: null, pendingCols: [], hist: [], rate: 0, load: 0, peakDb: -Infinity, peakT: 0,
     info: null,
   };
+  window.MimiState = st; // read-only for scene3d.js
 
   // ---------- toasts ----------
   function toast(kind, text, ms) {
@@ -108,7 +109,7 @@
     st.latest = m;
     st.pendingCols.push(m.spec);
     if (st.pendingCols.length > 400) st.pendingCols.splice(0, st.pendingCols.length - 400);
-    st.hist.push({ t: m.t, f0: m.f0, rmsDb: m.rmsDb, fixed: m.octaveFixed });
+    st.hist.push({ t: m.t, f0: m.f0, rmsDb: m.rmsDb, fixed: m.octaveFixed, centroid: m.centroid, ap: m.voiced ? m.aperiodicity : null });
     const cut = m.t - HISTORY_SEC;
     let k = 0; while (k < st.hist.length && st.hist[k].t < cut) k++;
     if (k) st.hist.splice(0, k);
@@ -272,6 +273,7 @@
     if (!st.running || !m) {
       $('f0Val').textContent = '—'; $('noteVal').textContent = '—'; $('centVal').textContent = ''; $('apVal').textContent = 'aperiodicity —';
       $('rmsVal').textContent = '—'; $('rmsBar').style.width = '0'; $('rmsPeak').style.left = '0';
+      $('cenVal').textContent = '—';
       return;
     }
     if (m.f0) {
@@ -289,6 +291,7 @@
     $('rmsBar').style.width = pct(db) + '%';
     if (db > st.peakDb || now - st.peakT > 1500) { st.peakDb = db; st.peakT = now; }
     $('rmsPeak').style.left = pct(st.peakDb) + '%';
+    $('cenVal').textContent = m.centroid ? (m.centroid >= 1000 ? (m.centroid / 1000).toFixed(2) + 'k' : m.centroid.toFixed(0)) : '—';
     $('rateVal').textContent = st.rate ? st.rate.toFixed(0) : '—';
     $('loadVal').textContent = st.load ? (st.load * 100).toFixed(1) : '—';
   }
@@ -318,12 +321,15 @@
       ['aperiodicity（0〜1）', 'YIN の累積平均正規化差分 d′(τ) の値。小さいほど周期的（はっきりした声）。'],
       ['オクターブ補正', '直近 7 フレームの生 F0 の中央値に対して 1.8 倍超なら ÷2、0.56 倍未満なら ×2。補正したフレームは Pitch Track に水色の点で表示。'],
       ['スペクトル（dB）', `${I.N} 点 Hann 窓 FFT（分解能 ${I.binHz.toFixed(2)}Hz）。10·log10|X|² − 20·log10(N/4)。振幅 A の正弦波のピークが 20·log10(A) dB になる正規化。${C.SPEC_MAX_HZ}Hz まで。`],
+      ['スペクトル重心（Hz）', `同じ FFT のパワー |X|² で重み付けした周波数の平均 Σf·P/ΣP。${C.CENTROID_MIN_HZ ?? 50}〜${C.SPEC_MAX_HZ}Hz の範囲で計算。RMS がゲート未満なら「なし」。高いほど明るい・鋭い声、低いほどこもった声。`],
+      ['3D の座標（Phase 2）', 'Z＝時間（今＝0、1秒＝0.6単位で奥へ、30秒保持）。Y＝F0（MIDI番号で線形＝周波数の対数、C4＝0、1オクターブ＝4単位、C2〜C6）。X＝スペクトル重心（log2(Hz/1000)×3、1kHz＝0、125Hz〜8kHz、範囲外は端に寄せる）。スケールは固定で、参照音声にも同じものを使う。'],
+      ['3D の色と透明度', '色＝RMS（−60〜−6 dBFS を青→紫→ピンク→白に線形対応、範囲外は端の色）。透明度＝aperiodicity（0〜0.15 を不透明〜25% に線形対応）。F0 か重心のどちらかが無いフレームは描かず、前後 50ms 以上離れた点は線でつながない。'],
       ['解析頻度と描画', `解析は ${I.N === 4096 ? 512 : '—'} サンプルごと（${I.sr} Hz なら約 ${(I.sr / 512).toFixed(0)} 回/秒）に Worker で計算。描画は画面のフレームごと（requestAnimationFrame）で、両者は独立。スペクトルの棒の減衰は見た目だけの処理で、数値には使っていない。`],
     ];
     $('defList').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   }
   renderDefs({
-    consts: { RMS_SEC: 0.04, YIN_WIN_SEC: 0.025, F0_MIN: 70, F0_MAX: 1000, YIN_THRESHOLD: 0.15, RMS_GATE_DB: -55, SPEC_MAX_HZ: 8000 },
+    consts: { CENTROID_MIN_HZ: 50, RMS_SEC: 0.04, YIN_WIN_SEC: 0.025, F0_MIN: 70, F0_MAX: 1000, YIN_THRESHOLD: 0.15, RMS_GATE_DB: -55, SPEC_MAX_HZ: 8000 },
     info: { rmsLen: 1920, N: 4096, binHz: 48000 / 4096, sr: 48000 },
   });
 
