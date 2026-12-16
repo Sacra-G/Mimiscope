@@ -65,13 +65,47 @@
     <div class="orbit"></div>
     <h1 class="logo">Mimiscope<svg class="logo-sakura"><use href="#sakura"/></svg></h1>
     <p class="tagline">Voice Mimicry Studio <span class="slashes">////</span></p>
-    <p class="phase-tag">3D Voice Analyzer · Phase 3</p>
+    <p class="phase-tag">3D Voice Analyzer · Phase 4</p>
   </div>
 </header>
 
 <main class="grid">
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <section class="card ref-card wide">
+    <div class="card-head"><svg class="ic sm"><use href="#ic-compare"/></svg><h2>Reference</h2><span class="muted small">お手本</span><span class="spacer"></span><button class="mic-btn" type="button" data-rec aria-pressed="false"><svg class="ic sm"><use data-rec-icon href="#ic-mic"/></svg><span data-rec-label>REC</span></button></div>
+    <div class="ref-top">
+      <button id="refPick" class="pill-btn" type="button"><svg class="ic sm"><use href="#ic-layers"/></svg>お手本を読み込む</button>
+      <input id="refFile" type="file" accept="audio/*,video/*" hidden>
+      <span id="refName" class="mono small ref-name"></span>
+    </div>
+    <canvas id="refCv" class="cv cv-ref"></canvas>
+    <div class="ref-meta"><span id="refSel" class="mono small"></span><span class="spacer"></span><span id="refStatus" class="muted small"></span></div>
+    <div id="refTools" hidden>
+      <div class="ref-actions">
+        <button id="refListen" class="chip-btn" type="button">▶ 聴く</button>
+        <button id="refAll" class="chip-btn" type="button">全体</button>
+        <span class="spacer"></span>
+        <button id="refPractice" class="pill-btn rec" type="button"><svg class="ic sm"><use href="#ic-mic"/></svg><span id="refPracticeLbl">一緒に録る</span></button>
+      </div>
+      <div class="ref-opts">
+        <label class="lat">遅れ補正 <input id="latMs" type="range" min="0" max="500" step="5" value="0"><span id="latVal" class="mono">0 ms</span></label>
+        <div class="seg-ctl"><span class="small muted">時間合わせ</span><button id="syncDtw" class="on" type="button">DTW</button><button id="syncClock" type="button">再生時刻</button></div>
+      </div>
+      <p class="note">図をドラッグで区間を選択、タップでそのフレーズだけを選択。「一緒に録る」でお手本を流しながら録音し、3D・ピッチ・F1-F2図に水色でお手本を重ねます。お手本の音がマイクに入らないよう<b>イヤホン推奨</b>。伴奏のない声だけの音源が正確です。</p>
+    </div>
+  </section>
+
+  <section id="cmpCard" class="card cmp-card wide" hidden>
+    <div class="card-head"><svg class="ic sm"><use href="#ic-star"/></svg><h2>Compare</h2><span class="muted small">お手本との比較</span></div>
+    <div id="cmpLag" class="small cmp-lag"></div>
+    <canvas id="cmpCv" class="cv cv-cmp"></canvas>
+    <div class="tb-cap muted small">水色＝お手本、ピンク＝自分（時間合わせ後）。下の帯は高さのずれ：緑 30¢未満・黄 70¢未満・赤 それ以上</div>
+    <div id="cmpSummary" class="cmp-summary"></div>
+    <h3 class="cmp-h">区間ごと</h3>
+    <div id="cmpSegs" class="cmp-segs"></div>
+  </section>
 
   <section class="card scene-card wide">
     <div class="card-head">
@@ -82,7 +116,7 @@
     </div>
     <div id="scene3d" class="scene3d"></div>
     <div class="legend">
-      <span><i class="lg-y"></i>高さ＝F0</span><span><i class="lg-x"></i>横＝明るさ（重心）</span><span><i class="lg-z"></i>奥＝過去</span>
+      <span><i class="lg-y"></i>高さ＝F0</span><span><i class="lg-ref"></i>水色＝お手本</span><span><i class="lg-x"></i>横＝明るさ（重心）</span><span><i class="lg-z"></i>奥＝過去</span>
       <span class="lg-c">色＝音量 <b class="grad"></b></span><span class="muted">薄い＝息っぽい</span>
     </div>
     <p class="hint muted small">ドラッグで回転、ピンチ／ホイールで拡大縮小、2本指で移動。止めても軌跡は残るので、あとから回して見られます。</p>
@@ -173,8 +207,8 @@
     <div class="tiles">
       <div class="tile done"><svg class="ic"><use href="#ic-mic"/></svg><span>Phase 1</span><small>リアルタイム取得</small><svg class="lock"><use href="#ic-check"/></svg></div>
       <div class="tile done"><svg class="ic"><use href="#ic-cube"/></svg><span>Phase 2</span><small>3D可視化</small><svg class="lock"><use href="#ic-check"/></svg></div>
-      <div class="tile on"><svg class="ic"><use href="#ic-layers"/></svg><span>Phase 3</span><small>音色分析</small></div>
-      <div class="tile"><svg class="ic"><use href="#ic-compare"/></svg><span>Phase 4</span><small>声の比較</small><svg class="lock"><use href="#ic-lock"/></svg></div>
+      <div class="tile done"><svg class="ic"><use href="#ic-layers"/></svg><span>Phase 3</span><small>音色分析</small><svg class="lock"><use href="#ic-check"/></svg></div>
+      <div class="tile on"><svg class="ic"><use href="#ic-compare"/></svg><span>Phase 4</span><small>声の比較</small></div>
     </div>
   </section>
 
@@ -193,6 +227,7 @@
 </footer>
 
 <script src="js/main.js"></script>
+<script src="js/compare.js"></script>
 <script type="module" src="js/scene3d.js"></script>
 </body>
 </html>

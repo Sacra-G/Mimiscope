@@ -121,7 +121,8 @@ body{min-height:100vh;overflow-x:hidden;padding-bottom:env(safe-area-inset-botto
 details summary{display:flex;align-items:center;gap:8px;cursor:pointer;font:600 14px "Exo 2";color:#d9d0ff;list-style:none}
 details summary::-webkit-details-marker{display:none}
 dl{margin:12px 0 0;font-size:13px;line-height:1.65}
-dt{color:var(--cyan);font-weight:700;margin-top:10px}
+dt{color:var(--cyan);font-weight:700;margin-top:12px}
+dt .plain{color:#ffb8ee;font-weight:500;margin-left:8px;font-size:12.5px}
 dd{margin:2px 0 0;color:#cfc8ef}
 code{font-family:"Exo 2",monospace;color:#ffb8ee}
 
@@ -165,3 +166,42 @@ code{font-family:"Exo 2",monospace;color:#ffb8ee}
 .kv4{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .kv4>div{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;gap:6px;padding:8px 10px;border-radius:10px;background:rgba(16,12,44,.7);border:1px solid rgba(170,120,255,.25);font-size:12px;color:var(--muted)}
 .kv4 b{color:#fff;font-size:17px;text-align:right}.kv4 i{font-style:normal;font-size:10px}
+
+/* ---------- reference / compare (Phase 4) ---------- */
+.pill-btn{display:inline-flex;align-items:center;gap:6px;font:600 13px "Exo 2","Noto Sans JP";color:#fff;cursor:pointer;padding:8px 14px;border-radius:999px;
+  border:1px solid var(--line2);background:linear-gradient(90deg,rgba(79,139,255,.35),rgba(163,92,255,.35));box-shadow:0 0 12px rgba(120,120,255,.3)}
+.pill-btn.rec{border-color:rgba(255,95,210,.75);background:radial-gradient(circle at 30% 30%,#7b3cff,#3a1a8c 70%);box-shadow:0 0 14px rgba(255,95,210,.45)}
+.pill-btn.rec.on{background:radial-gradient(circle at 30% 30%,#ff4fa8,#8a1f8f 75%);animation:micpulse 1.6s ease-out infinite}
+.pill-btn:disabled,.chip-btn:disabled{opacity:.45;cursor:default}
+.ref-top{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.ref-name{color:#cfc8ef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+.cv-ref{height:110px;touch-action:none;cursor:crosshair}
+.ref-meta{display:flex;gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.ref-actions{display:flex;gap:8px;align-items:center;margin-top:10px}
+.ref-opts{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:12px;font-size:12px;color:#d9d0ff}
+.lat{display:flex;align-items:center;gap:8px}
+.lat input{width:140px;accent-color:#ff5fd2}
+.seg-ctl{display:inline-flex;align-items:center;gap:4px}
+.seg-ctl button{font:600 12px "Exo 2","Noto Sans JP";color:#cfc8ef;background:rgba(16,12,44,.8);border:1px solid var(--line);padding:5px 10px;cursor:pointer}
+.seg-ctl button:first-of-type{border-radius:999px 0 0 999px;margin-left:6px}.seg-ctl button:last-of-type{border-radius:0 999px 999px 0}
+.seg-ctl button.on{background:linear-gradient(90deg,var(--violet),var(--pink));color:#fff;border-color:transparent}
+.lg-ref{background:#59d8ff}
+.cv-cmp{height:170px}
+.cmp-lag{color:var(--cyan)}
+.cmp-summary{display:grid;gap:8px;margin-top:12px}
+@media (min-width:700px){.cmp-summary{grid-template-columns:1fr 1fr}}
+.cmp-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 12px;border-radius:12px;background:rgba(16,12,44,.75);border:1px solid rgba(170,120,255,.25);border-left:4px solid #5a5390}
+.cmp-row.good{border-left-color:#6ee7a8}.cmp-row.mid{border-left-color:#ffd166}.cmp-row.bad{border-left-color:#ff5f7a}
+.cmp-name{font-weight:700;font-size:14px}.cmp-name small{display:block;font-weight:400;font-size:10.5px;color:var(--muted)}
+.cmp-val{text-align:right}.cmp-val b{font:700 19px "Exo 2";color:#fff;display:block}.cmp-val span{font-size:11.5px;color:#ffb8ee}
+.cmp-sub{grid-column:1/-1;font-size:11px;color:var(--muted)}
+.cmp-h{font:600 14px "Exo 2","Noto Sans JP";color:#d9d0ff;margin:16px 0 8px}
+.cmp-segs{display:grid;gap:8px}
+.seg{padding:10px 12px;border-radius:12px;background:rgba(16,12,44,.75);border:1px solid rgba(170,120,255,.25)}
+.seg-head{display:flex;align-items:center;gap:8px;font-size:13px}
+.seg-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font-size:11.5px;padding:3px 8px;border-radius:999px;background:#1d1748;border:1px solid #3a3270;color:#e7dfff}
+.chip.good{border-color:#6ee7a8}.chip.mid{border-color:#ffd166}.chip.bad{border-color:#ff5f7a}
+.card-head h2{white-space:nowrap}
+.cmp-lag{margin:-4px 0 8px}
+@media (max-width:480px){#s3dCount{display:none}}

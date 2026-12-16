@@ -121,14 +121,47 @@ const drop = lines([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(
 scene.add(head, halo, drop);
 head.visible = halo.visible = drop.visible = false;
 
+// reference (お手本) ghost trajectory — same mapping, cyan
+const gPos = new Float32Array(CAP * 3), gCol = new Float32Array(CAP * 4);
+const gGeo = new THREE.BufferGeometry();
+gGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3).setUsage(THREE.DynamicDrawUsage));
+gGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 4).setUsage(THREE.DynamicDrawUsage));
+const gPts = new THREE.Points(gGeo, new THREE.PointsMaterial({ size: 0.3, map: dot, vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true }));
+const glPos = new Float32Array(CAP * 2 * 3), glCol = new Float32Array(CAP * 2 * 4);
+const glGeo = new THREE.BufferGeometry();
+glGeo.setAttribute('position', new THREE.BufferAttribute(glPos, 3).setUsage(THREE.DynamicDrawUsage));
+glGeo.setAttribute('color', new THREE.BufferAttribute(glCol, 4).setUsage(THREE.DynamicDrawUsage));
+const gLine = new THREE.LineSegments(glGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+gPts.frustumCulled = gLine.frustumCulled = false; scene.add(gPts, gLine);
+const AHEAD_SEC = 2;
+function rebuildGhost(rv, tNow) {
+  let np = 0, nl = 0, prev = null;
+  if (rv) for (const r of rv.frames) {
+    if (np >= CAP) break;
+    if (!r.f0 || !r.centroid) { prev = null; continue; }
+    const age = tNow - rv.toMic(r.t);
+    if (age < -AHEAD_SEC || age > MAP.HISTORY_SEC) { prev = null; continue; }
+    const x = Math.max(X_MIN, Math.min(X_MAX, MAP.x(r.centroid))), y = MAP.y(r.f0), z = MAP.z(age);
+    if (y < Y_MIN - 0.5 || y > Y_MAX + 0.5) { prev = null; continue; }
+    const a = alphaOf(r.ap) * (age < 0 ? 0.55 : 0.85);
+    gPos.set([x, y, z], np * 3); gCol.set([0.35, 0.85, 1.0, a], np * 4); np++;
+    if (prev && r.t - prev.t <= MAP.GAP_SEC + 1e-6) { glPos.set([prev.x, prev.y, prev.z, x, y, z], nl * 6); glCol.set([0.35, 0.85, 1.0, prev.a, 0.35, 0.85, 1.0, a], nl * 8); nl++; }
+    prev = { t: r.t, x, y, z, a };
+  }
+  gGeo.setDrawRange(0, np); gGeo.attributes.position.needsUpdate = true; gGeo.attributes.color.needsUpdate = true;
+  glGeo.setDrawRange(0, nl * 2); glGeo.attributes.position.needsUpdate = true; glGeo.attributes.color.needsUpdate = true;
+}
+
 let lastKey = '';
 const tmp = [0, 0, 0];
 function rebuild() {
   const st = window.MimiState; if (!st) return;
   const h = st.hist, n = h.length;
-  const key = n + ':' + (n ? h[n - 1].t : 0);
+  const rv = st.refView;
+  const key = n + ':' + (n ? h[n - 1].t : 0) + ':' + (rv ? rv.key : '');
   if (key === lastKey) return; lastKey = key;
   const tNow = n ? h[n - 1].t : 0;
+  rebuildGhost(n ? rv : null, tNow);
   let np = 0, nl = 0, prev = null, headP = null;
   for (let i = 0; i < n && np < CAP; i++) {
     const p = h[i];

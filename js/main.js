@@ -14,7 +14,12 @@
     startT: 0, latest: null, pendingCols: [], hist: [], rate: 0, load: 0, peakDb: -Infinity, peakT: 0,
     info: null, timbre: [], lastTxt: '',
   };
-  window.MimiState = st; // read-only for scene3d.js
+  window.MimiState = st; // read-only for scene3d.js / compare.js
+  window.MimiApp = {
+    start: async () => { if (!st.running) await start(); return st.running; },
+    stop: () => stop(),
+    running: () => st.running, ctx: () => st.ctx, worker: () => st.worker, stream: () => st.stream, toast,
+  };
 
   // ---------- toasts ----------
   function toast(kind, text, ms) {
@@ -68,12 +73,13 @@
       clearCanvas($('sgCv'));
       setUi('on');
     } catch (e) {
-      stop();
+      await stop();
       toast('warn', '音声処理を開始できませんでした：' + (e?.message || e));
     }
   }
 
-  function stop() {
+  async function stop() {
+    if (window.MimiHooks?.beforeStop) { try { await window.MimiHooks.beforeStop(); } catch (_) {} }
     st.running = false;
     try { st.node?.port.postMessage({ stop: true }); } catch (_) {}
     st.stream?.getTracks().forEach((t) => t.stop());
@@ -97,11 +103,11 @@
   let busy = false;
   for (const b of document.querySelectorAll('[data-rec]')) b.addEventListener('click', async () => {
     if (busy) return; busy = true;
-    try { st.running ? stop() : await start(); } finally { busy = false; }
+    try { st.running ? await stop() : await start(); } finally { busy = false; }
   });
   for (const id of ['optNS', 'optEC', 'optAGC']) {
     $(id).addEventListener('change', async () => {
-      if (st.running) { stop(); await start(); toast('info', '入力設定を変えて再開しました', 2500); }
+      if (st.running) { await stop(); await start(); toast('info', '入力設定を変えて再開しました', 2500); }
     });
   }
 
@@ -110,7 +116,9 @@
     const m = e.data;
     if (m.type === 'ready') { st.info = m; renderDefs(m); return; }
     if (m.type === 'perf') { st.rate = m.rate; st.load = m.load; return; }
+    if (m.type === 'takeAudio') { window.MimiHooks?.onTakeAudio?.(m); return; }
     if (m.type !== 'frame') return;
+    window.MimiHooks?.onFrame?.(m);
     st.latest = m;
     st.pendingCols.push({ spec: m.spec, F: m.formants });
     st.timbre.push({ t: m.t, mfcc: m.mfcc, F: m.formants });
@@ -204,8 +212,20 @@
       g.fillStyle = 'rgba(140,120,255,.06)'; g.fillRect(28 * d, y, W, 1);
     }
     const h = st.hist; if (!h.length) return;
-    const tEnd = h[h.length - 1].t, t0 = tEnd - PITCH_WIN_SEC;
+    const rv = st.refView, ahead = rv && rv.live ? 2 : 0;
+    const tEnd = h[h.length - 1].t, t0 = tEnd - PITCH_WIN_SEC + ahead;
     const xOf = (t) => W * (t - t0) / PITCH_WIN_SEC;
+    if (rv) { // reference (お手本) on the mic timeline, incl. 2 s ahead while practising
+      g.lineWidth = 3 * d; g.strokeStyle = 'rgba(89,216,255,.75)'; g.beginPath(); let pen = false, pt = null;
+      for (const r of rv.frames) {
+        const mt = rv.toMic(r.t); if (mt < t0 || mt > t0 + PITCH_WIN_SEC) { pen = false; continue; }
+        if (!r.f0 || (pt !== null && r.t - pt > 0.05)) pen = false;
+        if (r.f0) { const x = xOf(mt), y = yLog(r.f0, H, P_LO, P_HI); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; }
+        pt = r.t;
+      }
+      g.stroke();
+      if (ahead) { const x = xOf(tEnd); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x, 0, 1, H); }
+    }
     // loudness ribbon at bottom
     g.fillStyle = 'rgba(79,139,255,.16)';
     for (const p of h) { if (p.t < t0) continue; const a = Math.max(0, (p.rmsDb + 70) / 70); g.fillRect(xOf(p.t), H - a * 18 * d, 2 * d, a * 18 * d); }
@@ -220,7 +240,7 @@
     }
     g.stroke(); g.shadowBlur = 0;
     // octave-corrected frames
-    g.fillStyle = '#59d8ff';
+    g.fillStyle = '#ffe08a';
     for (const p of h) if (p.t >= t0 && p.fixed && p.f0) g.fillRect(xOf(p.t) - d, yLog(p.f0, H, P_LO, P_HI) - d, 2 * d, 2 * d);
   }
 
@@ -334,6 +354,14 @@
       const a = Math.max(0.08, 1 - (tEnd - p.t) / 2);
       g.fillStyle = `rgba(255,95,210,${a * 0.8})`; g.beginPath(); g.arc(x, y, 2.2 * d, 0, 7); g.fill();
     }
+    const rv = st.refView;
+    if (rv && rv.refAt) {
+      const r = rv.refAt(tEnd);
+      if (r && r.F && r.F[0] && r.F[1]) {
+        const x = xOf(r.F[1]), y = yOf(r.F[0]);
+        g.strokeStyle = '#59d8ff'; g.lineWidth = 2.5 * d; g.beginPath(); g.arc(x, y, 7 * d, 0, 7); g.stroke();
+      }
+    }
     const last = tr[n - 1];
     if (last.F && last.F[0] && last.F[1]) {
       const x = xOf(last.F[1]), y = yOf(last.F[0]);
@@ -384,22 +412,27 @@
   function renderDefs(m) {
     const C = m.consts, I = m.info;
     const rows = [
-      ['RMS（dBFS）', `直近 ${C.RMS_SEC * 1000}ms（${I.rmsLen} サンプル）の矩形窓での二乗平均平方根を 20·log10 したもの。フルスケールの正弦波が −3.0 dBFS。`],
-      ['F0（Hz）', `YIN。窓 ${C.YIN_WIN_SEC * 1000}ms、探索 ${C.F0_MIN}〜${C.F0_MAX}Hz、閾値 ${C.YIN_THRESHOLD}、放物線補間。閾値を下回らない、または RMS が ${C.RMS_GATE_DB}dBFS 未満なら「検出なし」とし、値を補わない。`],
-      ['aperiodicity（0〜1）', 'YIN の累積平均正規化差分 d′(τ) の値。小さいほど周期的（はっきりした声）。'],
-      ['オクターブ補正', '直近 7 フレームの生 F0 の中央値に対して 1.8 倍超なら ÷2、0.56 倍未満なら ×2。補正したフレームは Pitch Track に水色の点で表示。'],
-      ['スペクトル（dB）', `${I.N} 点 Hann 窓 FFT（分解能 ${I.binHz.toFixed(2)}Hz）。10·log10|X|² − 20·log10(N/4)。振幅 A の正弦波のピークが 20·log10(A) dB になる正規化。${C.SPEC_MAX_HZ}Hz まで。`],
-      ['スペクトル重心（Hz）', `同じ FFT のパワー |X|² で重み付けした周波数の平均 Σf·P/ΣP。${C.CENTROID_MIN_HZ ?? 50}〜${C.SPEC_MAX_HZ}Hz の範囲で計算。RMS がゲート未満なら「なし」。高いほど明るい・鋭い声、低いほどこもった声。`],
-      ['3D の座標（Phase 2）', 'Z＝時間（今＝0、1秒＝0.6単位で奥へ、30秒保持）。Y＝F0（MIDI番号で線形＝周波数の対数、C4＝0、1オクターブ＝4単位、C2〜C6）。X＝スペクトル重心（log2(Hz/1000)×3、1kHz＝0、125Hz〜8kHz、範囲外は端に寄せる）。スケールは固定で、参照音声にも同じものを使う。'],
-      ['3D の色と透明度', '色＝RMS（−60〜−6 dBFS を青→紫→ピンク→白に線形対応、範囲外は端の色）。透明度＝aperiodicity（0〜0.15 を不透明〜25% に線形対応）。F0 か重心のどちらかが無いフレームは描かず、前後 50ms 以上離れた点は線でつながない。'],
-      ['MFCC（c1〜c12、単位なし）', `直近 ${(C.MFCC_WIN_SEC ?? 0.025) * 1000}ms、プリエンファシス 0.97、Hamming 窓、${I.mfccN ?? 2048} 点 FFT のパワー → ${C.MEL_BANDS ?? 26} 本のメルフィルタ（0〜8kHz）→ 自然対数 → 直交 DCT-II。c0（全体の大きさ）は表示しない。棒＝今、線＝直近1秒の平均。グラフは ±30 で切る。`],
-      ['F1〜F4（Hz）', `LPC。約 ${Math.round(I.lpcFs ?? 11025)}Hz に間引き → 30ms Hamming 窓 → プリエンファシス → 自己相関法・Levinson-Durbin（次数 ${C.LPC_ORDER ?? 10}）→ 多項式の根。90Hz 超・帯域幅 400Hz 未満の根を低い順に F1〜F4。見つからない番号は「—」。有声のときだけ。スペクトログラム上の色付きの点（白 F1、橙 F2、水色 F3、緑 F4）も同じ値。`],
-      ['Spectral Tilt（dB/oct）', '倍音（h·F0 ± 3% の最大 dB、5kHz まで、3 本以上）の強さを log2(周波数) に対して直線回帰した傾き。マイナスが大きいほど高い倍音が弱い（柔らかい声）。'],
-      ['HNR（dB）', '自己相関法（簡易版）。F0 の周期の前後 ±1 サンプルで、直近 3 周期ぶんの正規化相関 r の最大値を取り 10·log10(r/(1−r))。r は 0.9999 で頭打ち（最大 40dB）。高いほど雑音・息が少ない。'],
-      ['Jitter / Shimmer（%）', '直近 0.4 秒がすべて有声のとき、波形の正のピークを 1 周期ずつ追跡。Jitter＝隣り合う周期の差の平均÷周期の平均×100、Shimmer＝隣り合うピーク振幅の差の平均÷振幅の平均×100（local）。10 周期以上必要。約 4 フレームごとに再計算。Praat の値と完全には一致しない簡易版だが、参照音声とマイクには同じ方法を使う。'],
-      ['解析頻度と描画', `解析は ${I.N === 4096 ? 512 : '—'} サンプルごと（${I.sr} Hz なら約 ${(I.sr / 512).toFixed(0)} 回/秒）に Worker で計算。描画は画面のフレームごと（requestAnimationFrame）で、両者は独立。スペクトルの棒の減衰は見た目だけの処理で、数値には使っていない。`],
+      ['RMS（dBFS）', '声の大きさ', `直近 ${C.RMS_SEC * 1000}ms（${I.rmsLen} サンプル）の矩形窓での二乗平均平方根を 20·log10 したもの。フルスケールの正弦波が −3.0 dBFS。`],
+      ['F0（Hz）', '声の高さ', `YIN。窓 ${C.YIN_WIN_SEC * 1000}ms、探索 ${C.F0_MIN}〜${C.F0_MAX}Hz、閾値 ${C.YIN_THRESHOLD}、放物線補間。閾値を下回らない、または RMS が ${C.RMS_GATE_DB}dBFS 未満なら「検出なし」とし、値を補わない。`],
+      ['aperiodicity（0〜1）', '声のかすれ具合（周期の乱れ）', 'YIN の累積平均正規化差分 d′(τ) の値。小さいほど周期的（はっきりした声）。'],
+      ['オクターブ補正', '1オクターブの読み違いを直す処理', '直近 7 フレームの生 F0 の中央値に対して 1.8 倍超なら ÷2、0.56 倍未満なら ×2。補正したフレームは Pitch Track に黄色の点で表示。'],
+      ['スペクトル（dB）', 'どの高さの音がどれだけ含まれるか', `${I.N} 点 Hann 窓 FFT（分解能 ${I.binHz.toFixed(2)}Hz）。10·log10|X|² − 20·log10(N/4)。振幅 A の正弦波のピークが 20·log10(A) dB になる正規化。${C.SPEC_MAX_HZ}Hz まで。`],
+      ['スペクトル重心（Hz）', '声の明るさ', `同じ FFT のパワー |X|² で重み付けした周波数の平均 Σf·P/ΣP。${C.CENTROID_MIN_HZ ?? 50}〜${C.SPEC_MAX_HZ}Hz の範囲で計算。RMS がゲート未満なら「なし」。高いほど明るい・鋭い声、低いほどこもった声。`],
+      ['3D の座標（Phase 2）', '3Dの位置の決め方', 'Z＝時間（今＝0、1秒＝0.6単位で奥へ、30秒保持）。Y＝F0（MIDI番号で線形＝周波数の対数、C4＝0、1オクターブ＝4単位、C2〜C6）。X＝スペクトル重心（log2(Hz/1000)×3、1kHz＝0、125Hz〜8kHz、範囲外は端に寄せる）。スケールは固定で、参照音声にも同じものを使う。'],
+      ['3D の色と透明度', '3Dの色と薄さの決め方', '色＝RMS（−60〜−6 dBFS を青→紫→ピンク→白に線形対応、範囲外は端の色）。透明度＝aperiodicity（0〜0.15 を不透明〜25% に線形対応）。F0 か重心のどちらかが無いフレームは描かず、前後 50ms 以上離れた点は線でつながない。'],
+      ['MFCC（c1〜c12、単位なし）', '声色の指紋', `直近 ${(C.MFCC_WIN_SEC ?? 0.025) * 1000}ms、プリエンファシス 0.97、Hamming 窓、${I.mfccN ?? 2048} 点 FFT のパワー → ${C.MEL_BANDS ?? 26} 本のメルフィルタ（0〜8kHz）→ 自然対数 → 直交 DCT-II。c0（全体の大きさ）は表示しない。棒＝今、線＝直近1秒の平均。グラフは ±30 で切る。`],
+      ['F1〜F4（Hz）', '口の形・のどの響き（母音の決め手）', `LPC。約 ${Math.round(I.lpcFs ?? 11025)}Hz に間引き → 30ms Hamming 窓 → プリエンファシス → 自己相関法・Levinson-Durbin（次数 ${C.LPC_ORDER ?? 10}）→ 多項式の根。90Hz 超・帯域幅 400Hz 未満の根を低い順に F1〜F4。見つからない番号は「—」。有声のときだけ。スペクトログラム上の色付きの点（白 F1、橙 F2、水色 F3、緑 F4）も同じ値。`],
+      ['Spectral Tilt（dB/oct）', '高い倍音の弱まり方（柔らかさ・鋭さ）', '倍音（h·F0 ± 3% の最大 dB、5kHz まで、3 本以上）の強さを log2(周波数) に対して直線回帰した傾き。マイナスが大きいほど高い倍音が弱い（柔らかい声）。'],
+      ['HNR（dB）', '声の澄み具合（息・雑音の少なさ）', '自己相関法（簡易版）。F0 の周期の前後 ±1 サンプルで、直近 3 周期ぶんの正規化相関 r の最大値を取り 10·log10(r/(1−r))。r は 0.9999 で頭打ち（最大 40dB）。高いほど雑音・息が少ない。'],
+      ['Jitter / Shimmer（%）', '声の揺れ（高さの揺れ／大きさの揺れ）', '直近 0.4 秒がすべて有声のとき、波形の正のピークを 1 周期ずつ追跡。Jitter＝隣り合う周期の差の平均÷周期の平均×100、Shimmer＝隣り合うピーク振幅の差の平均÷振幅の平均×100（local）。10 周期以上必要。約 4 フレームごとに再計算。Praat の値と完全には一致しない簡易版だが、参照音声とマイクには同じ方法を使う。'],
+      ['お手本の解析（Phase 4）', 'お手本と同じ計算になっているか', '読み込んだ音声・動画の音を 48kHz・モノラルにして、マイクとまったく同じ解析コード（dsp.js）を別の Worker でかける。数値の単位とスケールはマイクと同じなので、3D・ピッチ・F1-F2 図に同じ物差しで重ねられる。伴奏が入っていると値が乱れるので、声だけの音源（アカペラ）がよい。'],
+      ['時間合わせ：再生時刻', 'お手本を流した時刻どおりに比べる', 'お手本の再生とマイクの録音は同じ AudioContext の時計で動く。お手本の時刻 t は、マイクの時刻＝再生開始時刻＋遅れ補正＋(t−区間の始め) に対応させる。遅れ補正の初期値は出力・入力の遅延の合計（ブラウザが報告する値）。'],
+      ['時間合わせ：DTW', '歌い出しや伸ばしのずれを吸収して比べる', '動的時間伸縮（DTW）。上の対応を中心に ±1.7 秒の範囲で、フレームどうしの距離の合計が最小になる対応を探す。距離＝声の高さの差（半音、最大12）÷3 ＋ 有声/無声の食い違い 1.5 ＋ MFCC c1〜c12 のユークリッド距離 ÷15。'],
+      ['誤差の出し方', 'お手本と比べてどれだけ違うか', '対応した 2 つのフレームの両方に値があるときだけ比べる（片方でも欠けていれば数えない）。声の高さはセント（100¢＝半音）、明るさ・F1・F2 は比率（%）、Tilt・HNR は差（dB/oct・dB）、Jitter・Shimmer は差（ポイント）、声色は MFCC の距離、大きさは区間平均を引いた強弱の形の差（dB）。「差」は平均（向きあり）、「ずれ」は差の絶対値の平均。'],
+      ['区間ごとの比較', 'フレーズごとの採点', 'お手本の有声部分を区間に分ける（0.12 秒未満の途切れはつなぎ、0.15 秒未満の区間は捨てる）。区間ごとに同じ誤差を出し、お手本と自分の該当部分をそれぞれ再生できる。'],
+      ['解析頻度と描画', '計算と表示の回数', `解析は ${I.N === 4096 ? 512 : '—'} サンプルごと（${I.sr} Hz なら約 ${(I.sr / 512).toFixed(0)} 回/秒）に Worker で計算。描画は画面のフレームごと（requestAnimationFrame）で、両者は独立。スペクトルの棒の減衰は見た目だけの処理で、数値には使っていない。`],
     ];
-    $('defList').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+    $('defList').innerHTML = rows.map(([k, p, v]) => `<dt>${k}<span class="plain">＝${p}</span></dt><dd>${v}</dd>`).join('');
   }
   renderDefs({
     consts: { CENTROID_MIN_HZ: 50, RMS_SEC: 0.04, YIN_WIN_SEC: 0.025, F0_MIN: 70, F0_MAX: 1000, YIN_THRESHOLD: 0.15, RMS_GATE_DB: -55, SPEC_MAX_HZ: 8000 },
